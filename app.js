@@ -209,15 +209,26 @@ let F = null; // isi form catat
 let sheetOpen = false;
 const reduceMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
-function go(tab, opts = {}) {
-  const from = TABS.indexOf(state.tab), to = TABS.indexOf(tab);
+// Setiap pindah halaman dicatat di riwayat browser, jadi tombol kembali HP mundur ke halaman sebelumnya.
+function go(tab, opts = {}, push = true) {
+  const prevTab = state.tab, prevSub = state.sub || null;
+  const from = TABS.indexOf(prevTab), to = TABS.indexOf(tab);
+  const sub = 'sub' in opts ? opts.sub : null;
   if (tab !== 'budget') state.budDraft = null;
-  Object.assign(state, { tab }, opts);
+  Object.assign(state, opts, { tab, sub });
+  try {
+    // 'replace' dipakai saat menu diketuk ketika form terbuka: entri form diganti halaman baru.
+    if (push === 'replace') history.replaceState({ tab, sub }, '');
+    else if (push && (tab !== prevTab || sub !== prevSub)) history.pushState({ tab, sub }, '');
+  } catch (e) { /* abaikan */ }
   render();
-  if (from !== to && !reduceMotion()) {
+  let dir = null;
+  if (from !== to) dir = to > from ? 'slide-r' : 'slide-l';
+  else if (sub !== prevSub) dir = sub ? 'slide-r' : 'slide-l';
+  if (dir && !reduceMotion()) {
     view.classList.remove('slide-l', 'slide-r');
     void view.offsetWidth; // ulang animasi
-    view.classList.add(to > from ? 'slide-r' : 'slide-l');
+    view.classList.add(dir);
   }
   window.scrollTo(0, 0);
 }
@@ -299,8 +310,6 @@ function openForm(id, preset) {
   try { history.pushState({ sheet: 1 }, ''); } catch (e) { /* abaikan */ }
   void sheet.offsetWidth;
   sheet.classList.add('open');
-  sheetBody.classList.add('entering');
-  setTimeout(() => sheetBody.classList.remove('entering'), 600);
   setTimeout(() => $('.sheet-panel').focus({ preventScroll: true }), 60);
 }
 function closeSheet(fromBack = false) {
@@ -310,7 +319,7 @@ function closeSheet(fromBack = false) {
   setAddButton(false);
   $('.sheet-panel').style.transform = '';
   document.body.classList.remove('no-scroll');
-  if (!fromBack && history.state && history.state.sheet) { try { history.back(); } catch (e) { /* abaikan */ } }
+  if (!fromBack && history.state && history.state.sheet) { skipPop = true; try { history.back(); } catch (e) { skipPop = false; } }
   setTimeout(() => { if (!sheetOpen) { sheet.hidden = true; sheetBody.innerHTML = ''; F = null; } }, reduceMotion() ? 0 : 380);
 }
 function setAddButton(open) {
@@ -320,7 +329,20 @@ function setAddButton(open) {
   b.setAttribute('aria-expanded', String(open));
 }
 // Tombol kembali HP menutup modal, bukan keluar aplikasi.
-window.addEventListener('popstate', () => closeSheet(true));
+let skipPop = false;
+window.addEventListener('popstate', e => {
+  if (skipPop) { skipPop = false; return; }
+  if (sheetOpen) { closeSheet(true); return; }
+  const st = e.state;
+  if (!st || st.root) {
+    // Sudah di halaman paling awal: tombol kembali berikutnya baru keluar aplikasi.
+    if (state.tab !== 'home' || state.sub) go('home', {}, false);
+    toast('Tekan kembali sekali lagi untuk keluar', 'info');
+    return;
+  }
+  if (st.sheet) return;
+  go(st.tab || 'home', { sub: st.sub || null }, false);
+});
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
 
 // Geser pegangan modal ke bawah untuk menutup.
@@ -809,38 +831,65 @@ function renderBudget() {
 let installEvt = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (state.tab === 'settings') render(); });
 
+const SETTINGS_MENU = [
+  { id: 'keuangan', title: 'Keuangan', desc: 'Gaji, tanggal gajian, saldo awal, target tabungan', color: 'var(--green)',
+    icon: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M15 14.5h3"/>' },
+  { id: 'tombol', title: 'Tombol catat cepat', desc: 'Ubah tombol sekali ketuk di Beranda', color: 'var(--orange)',
+    icon: '<path d="M13 3L4 14h7l-1 7 9-11h-7z"/>' },
+  { id: 'data', title: 'Data & backup', desc: 'Ekspor Excel, backup, pulihkan, hapus data', color: 'var(--blue)',
+    icon: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>' },
+  { id: 'pasang', title: 'Pasang di HP', desc: 'Cara memasang aplikasi di layar utama', color: 'var(--pink)',
+    icon: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>' }
+];
+const CHEV = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>';
+
 function renderSettings() {
   const st = S();
-  view.innerHTML = `
-    ${installEvt ? `<button class="btn primary block big-btn" data-act="install">Pasang di HP</button>` : ''}
+  const item = SETTINGS_MENU.find(m => m.id === state.sub);
+  if (!item) {
+    view.innerHTML = `
+      ${installEvt ? `<button class="btn primary block big-btn" data-act="install">Pasang di HP</button>` : ''}
+      <h2 style="margin:0">Setelan</h2>
+      <nav class="card menu" aria-label="Menu setelan">${SETTINGS_MENU.map(m => `
+        <button class="menu-item" data-act="sub" data-v="${m.id}">
+          <span class="menu-ic" style="background:${m.color}"><svg viewBox="0 0 24 24" aria-hidden="true">${m.icon}</svg></span>
+          <span class="menu-text"><b>${m.title}</b><span>${m.desc}</span></span>
+          <span class="chev">${CHEV}</span>
+        </button>`).join('')}
+      </nav>`;
+    return;
+  }
+  const head = `<div class="subhead"><button class="btn back" data-act="back" aria-label="Kembali ke Setelan">${BACK}</button><h2>${item.title}</h2></div>`;
+  let body = '';
+  if (item.id === 'keuangan') body = `
     <section class="card">
-      <h2>Keuangan</h2>
-      <label class="field"><span>Gaji per bulan</span><div class="prefix"><input id="sSalary" inputmode="numeric" value="${fmtNum(st.salary)}"></div></label>
-      <label class="field"><span>Tanggal gajian (1-28)</span><input id="sPayday" type="number" min="1" max="28" value="${st.paydayDay}"></label>
+      <label class="field" style="margin-top:0"><span>Gaji per bulan</span><div class="prefix"><input id="sSalary" inputmode="numeric" value="${fmtNum(st.salary)}"></div></label>
+      <label class="field"><span>Tanggal gajian (1-28)</span><input id="sPayday" type="number" inputmode="numeric" min="1" max="28" value="${st.paydayDay}"></label>
       <label class="field"><span>Saldo awal</span><div class="prefix"><input id="sBal" inputmode="numeric" value="${fmtNum(st.anchorBalance)}"></div></label>
       <label class="field"><span>Saldo awal per tanggal</span><input id="sAnchor" type="date" value="${st.anchorDate}"></label>
       <label class="field"><span>Target dana darurat</span><div class="prefix"><input id="sTarget" inputmode="numeric" value="${fmtNum(st.savingsTarget)}"></div></label>
       <p class="hint">Saldo sekarang = saldo awal + semua pemasukan − semua pengeluaran sejak tanggal itu.</p>
-      <button class="btn primary block" data-act="ssave" style="margin-top:14px">Simpan setelan</button>
-    </section>
+      <button class="btn primary block" data-act="ssave" style="margin-top:14px">Simpan</button>
+    </section>`;
+  if (item.id === 'tombol') body = `
     <section class="card">
-      <h2>Tombol catat cepat</h2>
-      <div class="stack" id="qList">${st.quick.map((q, i) => `
+      <div class="stack">${st.quick.map((q, i) => `
         <div class="qedit">
           <input class="full" data-qf="label" data-i="${i}" value="${esc(q.label)}" maxlength="24" aria-label="Nama tombol">
-          <select data-qf="cat" data-i="${i}" aria-label="Kategori">${KELUAR.map(k => `<option ${k === q.cat ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select>
+          <select class="full" data-qf="cat" data-i="${i}" aria-label="Kategori">${KELUAR.map(k => `<option ${k === q.cat ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select>
           <div class="prefix"><input data-qf="amount" data-i="${i}" inputmode="numeric" value="${fmtNum(q.amount)}" aria-label="Nominal"></div>
-          <button class="btn sm full" data-act="qdel" data-i="${i}">Hapus tombol</button>
+          <button class="btn sm" data-act="qdel" data-i="${i}">Hapus</button>
         </div>`).join('')}
       </div>
       <div class="grid2" style="margin-top:14px">
-        <button class="btn" data-act="qadd" ${st.quick.length >= 8 ? 'disabled' : ''}>Tambah tombol</button>
-        <button class="btn primary" data-act="qsave">Simpan tombol</button>
+        <button class="btn" data-act="qadd" ${st.quick.length >= 8 ? 'disabled' : ''}>Tambah</button>
+        <button class="btn primary" data-act="qsave">Simpan</button>
       </div>
-    </section>
+    </section>`;
+  if (item.id === 'data') body = `
     <section class="card">
-      <h2>Data & backup</h2>
-      <p class="hint" style="margin:-6px 0 12px">Data hanya tersimpan di HP ini. Backup seminggu sekali supaya aman kalau HP rusak atau data browser terhapus.</p>
+      <p class="hint" style="margin:0 0 12px">Data hanya tersimpan di HP ini. Backup seminggu sekali supaya aman kalau HP rusak atau data browser terhapus.</p>
       <div class="stack">
         <button class="btn" data-act="csv">Ekspor ke Excel (CSV)</button>
         <button class="btn" data-act="backup">Backup tanpa foto</button>
@@ -849,16 +898,20 @@ function renderSettings() {
         <input id="restoreIn" type="file" accept="application/json,.json" hidden>
         <button class="btn danger" data-act="wipe">Hapus semua data</button>
       </div>
-    </section>
-    <section class="card">
-      <h2>Pasang di layar utama</h2>
-      <p class="hint" style="margin-top:0">Android (Chrome): menu ⋮ → <b>Tambahkan ke layar utama</b> / <b>Instal aplikasi</b>. iPhone (Safari): tombol Bagikan → <b>Tambah ke Layar Utama</b>. Setelah terpasang, aplikasi tetap jalan tanpa internet.</p>
     </section>`;
-  view.querySelectorAll('input[inputmode="numeric"]').forEach(inp => inp.addEventListener('input', () => {
+  if (item.id === 'pasang') body = `
+    <section class="card">
+      <p style="margin:0">Android (Chrome): menu ⋮ → <b>Tambahkan ke layar utama</b> / <b>Instal aplikasi</b>.</p>
+      <p style="margin-top:10px">iPhone (Safari): tombol Bagikan → <b>Tambah ke Layar Utama</b>.</p>
+      <p class="hint">Setelah terpasang, aplikasi tetap jalan tanpa internet.</p>
+    </section>`;
+  view.innerHTML = head + body;
+  view.querySelectorAll('input[inputmode="numeric"]:not([type="number"])').forEach(inp => inp.addEventListener('input', () => {
     const d = inp.value.replace(/\D/g, '').slice(0, 10);
     inp.value = d ? fmtNum(Number(d)) : '';
   }));
-  $('#restoreIn').addEventListener('change', e => { restore(e.target.files[0]); e.target.value = ''; });
+  const ri = $('#restoreIn');
+  if (ri) ri.addEventListener('change', e => { restore(e.target.files[0]); e.target.value = ''; });
 }
 const numVal = el => Number(String(el.value).replace(/\D/g, '')) || 0;
 
@@ -974,7 +1027,9 @@ const ACT = {
     if (q.some(x => !(x.amount > 0))) { toast('Nominal tombol harus lebih dari 0', 'err'); return; }
     S().quick = q; save(); render(); toast('Tombol disimpan');
   },
-  goSettings: () => go('settings'),
+  goSettings: () => go('settings', { sub: 'keuangan' }),
+  sub: b => go('settings', { sub: b.dataset.v }),
+  back: () => history.back(),
   csv: () => exportCsv(),
   backup: () => backup(false),
   backupFoto: () => backup(true),
@@ -1004,7 +1059,7 @@ view.addEventListener('click', onAct);
 sheet.addEventListener('click', onAct);
 document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
   if (b.dataset.tab === 'add') { if (sheetOpen) closeSheet(); else openForm(); return; }
-  if (sheetOpen) closeSheet();
+  if (sheetOpen) { closeSheet(true); go(b.dataset.tab, {}, 'replace'); return; }
   go(b.dataset.tab);
 }));
 
@@ -1036,7 +1091,7 @@ async function decodeSetup(code) {
 async function applySetupFromHash() {
   const m = location.hash.match(/^#setup=([A-Za-z0-9_-]+)$/);
   if (!m) return;
-  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* abaikan */ }
+  try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) { /* abaikan */ }
   let d;
   try { d = await decodeSetup(m[1]); } catch (e) { toast('Kode setup rusak. Scan ulang QR-nya.', 'err'); return; }
   const out = {};
@@ -1054,6 +1109,15 @@ async function applySetupFromHash() {
   if (save()) { go('home'); toast('Pengaturan awal terpasang', 'ok'); }
 }
 window.addEventListener('hashchange', applySetupFromHash);
+
+// Titik awal riwayat: halaman root, lalu Beranda di atasnya.
+try {
+  history.replaceState({ root: true }, '');
+  history.pushState({ tab: 'home', sub: null }, '');
+} catch (e) { /* abaikan */ }
+// Safari iPhone mengabaikan user-scalable=no, jadi cegah cubit-zoom di sini.
+document.addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('touchmove', e => { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
 
 setNavHeight();
 render();
