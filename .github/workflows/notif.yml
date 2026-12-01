@@ -1,0 +1,45 @@
+name: Notifikasi Dompi
+
+on:
+  schedule:
+    # Jam UTC. WIB = UTC+7. Sengaja beberapa menit lebih awal karena jadwal GitHub sering telat.
+    - cron: '47 23 * * *'   # pagi, sekitar 07.00 WIB
+    - cron: '47 12 * * *'   # malam, sekitar 20.00 WIB
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: Jenis notifikasi
+        type: choice
+        options: [pagi, malam]
+        default: pagi
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  kirim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Pasang web-push
+        run: npm install --no-save --no-package-lock --prefix .github web-push@3.6.7
+      - name: Kirim
+        run: node .github/kirim-notif.mjs
+        env:
+          KIND: ${{ inputs.kind || (github.event.schedule == '47 12 * * *' && 'malam' || 'pagi') }}
+          VAPID_PUBLIC: BEDX63mnmyELa95ME3VFJgA1wSCrMrJrrGPAzrgdS_VYqJ2vFwRhELsmsvk-64GfWpiOuAeZCBQG90DP2tu9cw4
+          VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}
+          PUSH_SUB: ${{ secrets.PUSH_SUB }}
+      # GitHub mematikan jadwal kalau repo 60 hari tanpa aktivitas; ini menyalakannya kembali.
+      - name: Jaga jadwal tetap aktif
+        if: always()
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/notif.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}

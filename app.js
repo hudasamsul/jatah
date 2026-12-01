@@ -60,7 +60,7 @@ function load() {
   return { settings: freshSettings(), txs: [] };
 }
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(db)); return true; }
+  try { localStorage.setItem(KEY, JSON.stringify(db)); queueNotifSync(); return true; }
   catch (e) { toast('Gagal menyimpan. Memori HP penuh?', 'err'); return false; }
 }
 const S = () => db.settings;
@@ -839,9 +839,11 @@ async function saveForm() {
     else if (F.photo && !F.removePhoto) tx.photo = true;
     else if (F.photo && F.removePhoto) await idb.del(id);
   } catch (e) { toast('Foto gagal disimpan, catatan tetap tersimpan', 'err'); }
+  const before = compute();
   const i = db.txs.findIndex(x => x.id === id);
   if (i >= 0) db.txs[i] = tx; else db.txs.push(tx);
   if (!save()) return;
+  if (tx.type === 'keluar') checkBoros(before);
   closeSheet();
   render();
   toast(isNew ? `${tx.cat} ${rp(tx.amount)} tersimpan` : 'Catatan diperbarui', 'ok');
@@ -1186,6 +1188,8 @@ window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); instal
 const SETTINGS_MENU = [
   { id: 'keuangan', title: 'Keuangan', desc: 'Gaji, tanggal gajian, saldo awal, target tabungan', color: 'var(--green)',
     icon: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M15 14.5h3"/>' },
+  { id: 'notif', title: 'Notifikasi', desc: 'Jatah pagi, pengingat malam, peringatan boros, gajian', color: 'var(--yellow)',
+    icon: '<path d="M6 16v-5a6 6 0 0112 0v5l2 2H4z"/><path d="M10 21h4"/>' },
   { id: 'tombol', title: 'Tombol catat cepat', desc: 'Ubah tombol sekali ketuk di Beranda', color: 'var(--orange)',
     icon: '<path d="M13 3L4 14h7l-1 7 9-11h-7z"/>' },
   { id: 'data', title: 'Data & backup', desc: 'Ekspor PDF & Excel, backup, pulihkan, hapus data', color: 'var(--blue)',
@@ -1252,6 +1256,19 @@ function renderSettings() {
         <button class="btn danger" data-act="wipe">Hapus semua data</button>
       </div>
     </section>`;
+  if (item.id === 'notif') {
+    const np = NP();
+    body = `
+    <section class="card" id="notifBox"><div class="skel" style="height:44px;width:100%"></div></section>
+    <section class="card">
+      <h3 style="margin:0 0 4px">Yang diingatkan</h3>
+      <div class="checks">${NOTIF_KINDS.map(k => `
+        <label class="check"><input type="checkbox" data-np="${k.id}" ${np[k.id] ? 'checked' : ''}>
+          <span><b>${k.title}</b><span>${k.desc}</span></span></label>`).join('')}
+      </div>
+      <p class="hint">Jam pengingat bisa telat beberapa menit. Isi pesan dihitung di HP ini dari catatanmu.</p>
+    </section>`;
+  }
   if (item.id === 'pasang') body = `
     <section class="card">
       <p style="margin:0">Android (Chrome): menu ⋮ → <b>Tambahkan ke layar utama</b> / <b>Instal aplikasi</b>.</p>
@@ -1263,6 +1280,10 @@ function renderSettings() {
     const d = inp.value.replace(/\D/g, '').slice(0, 10);
     inp.value = d ? fmtNum(Number(d)) : '';
   }));
+  view.querySelectorAll('[data-np]').forEach(inp => inp.addEventListener('change', () => {
+    NP()[inp.dataset.np] = inp.checked; save();
+  }));
+  if (item.id === 'notif') fillNotifBox();
   const ri = $('#restoreIn');
   if (ri) ri.addEventListener('change', e => { restore(e.target.files[0]); e.target.value = ''; });
 }
@@ -1483,14 +1504,164 @@ async function restore(file) {
   toast('Backup dipulihkan');
 }
 
+/* ================= Notifikasi ================= */
+
+// Kunci publik pengirim terjadwal (GitHub Actions). Kunci rahasianya hanya ada di secret repo.
+const VAPID_PUBLIC = 'BEDX63mnmyELa95ME3VFJgA1wSCrMrJrrGPAzrgdS_VYqJ2vFwRhELsmsvk-64GfWpiOuAeZCBQG90DP2tu9cw4';
+const NOTIF_KINDS = [
+  { id: 'pagi', title: 'Jatah pagi', desc: 'Sekitar jam 07.00: jatah hari ini dan sisa saldo' },
+  { id: 'malam', title: 'Pengingat catat malam', desc: 'Sekitar jam 20.00: sudah catat pengeluaran hari ini?' },
+  { id: 'boros', title: 'Peringatan boros', desc: 'Langsung muncul saat jatah hari ini terlewati atau saldo minus' },
+  { id: 'gajian', title: 'Pengingat gajian & kos', desc: 'Sehari sebelum gajian dan pagi hari gajian: sisihkan kos dulu' }
+];
+const NP = () => {
+  const st = S();
+  if (!st.notif || typeof st.notif !== 'object') st.notif = {};
+  for (const k of NOTIF_KINDS) if (typeof st.notif[k.id] !== 'boolean') st.notif[k.id] = true;
+  if (typeof st.notif.endpoint !== 'string') st.notif.endpoint = '';
+  return st.notif;
+};
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const notifAllowed = () => 'Notification' in window && Notification.permission === 'granted';
+
+// Service worker tidak bisa membaca localStorage, jadi ringkasan jatah 15 hari ke depan
+// disalin ke IndexedDB. Pesan pagi/malam disusun dari sini, di HP, tanpa angka dikirim ke server.
+function kvPut(key, val) {
+  return new Promise(res => {
+    let r;
+    try { r = indexedDB.open('dompi-notif', 1); } catch (e) { res(); return; }
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => {
+      const d = r.result, tx = d.transaction('kv', 'readwrite');
+      tx.objectStore('kv').put(val, key);
+      tx.oncomplete = tx.onerror = () => { d.close(); res(); };
+    };
+    r.onerror = () => res();
+  });
+}
+function notifSummary() {
+  const t0 = todayS(), days = {};
+  for (let i = 0; i < 15; i++) {
+    const d = addDays(t0, i), c = compute(d);
+    const day = {
+      allowance: Math.round(c.allowance), left: Math.round(c.leftToday), saldo: Math.round(c.saldo),
+      status: c.status.t, n: db.txs.filter(x => x.date === d).length, end: c.e, daysLeft: c.daysLeft, payday: d === c.p.start
+    };
+    if (day.payday) day.tetap = c.plan.filter(x => x.type === 'tetap' && x.amount > 0).map(x => [x.cat, x.amount]);
+    days[d] = day;
+  }
+  return { configured: !!S().configured, prefs: Object.assign({}, NP()), made: Date.now(), days };
+}
+let notifSyncT = null;
+function queueNotifSync() {
+  clearTimeout(notifSyncT);
+  notifSyncT = setTimeout(() => { try { kvPut('summary', notifSummary()); } catch (e) { /* abaikan */ } }, 300);
+}
+
+async function showLocalNotif(title, body, tag, url) {
+  if (!notifAllowed()) return false;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    await reg.showNotification(title, {
+      body, tag, renotify: true, lang: 'id',
+      icon: 'icons/dompi-icon-192.png', badge: 'icons/dompi-badge-96.png',
+      data: { url: url || './' }
+    });
+    return true;
+  } catch (e) { return false; }
+}
+
+// Dipanggil sesudah mencatat pengeluaran: beri tahu sekali saat jatah hari ini baru saja terlewati.
+function checkBoros(before) {
+  if (!NP().boros || !notifAllowed()) return;
+  const after = compute();
+  if (before.saldo >= 0 && after.saldo < 0) {
+    showLocalNotif('Saldo minus', `Saldo sekarang ${rp(after.saldo)}. Cek lagi catatanmu, mungkin ada yang salah ketik.`, 'boros');
+  } else if (before.leftToday >= 0 && after.leftToday < 0 && !after.needGaji) {
+    const besok = compute(addDays(todayS(), 1));
+    showLocalNotif('Jatah hari ini terlewati', `Lewat ${rp(-after.leftToday)}. Jatah besok jadi ${rp(besok.allowance)}. Tahan jajan dan rokok dulu, ya.`, 'boros');
+  }
+}
+
+const b64uToBytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4)), c => c.charCodeAt(0));
+async function getPushSub() {
+  if (!pushSupported()) return null;
+  try { return await (await navigator.serviceWorker.ready).pushManager.getSubscription(); } catch (e) { return null; }
+}
+const subCode = sub => JSON.stringify(sub.toJSON());
+
+async function fillNotifBox() {
+  const box = $('#notifBox');
+  if (!box) return;
+  let html;
+  if (!pushSupported()) {
+    html = `<p style="margin:0">HP atau browser ini belum mendukung notifikasi.</p>
+      <p class="hint">Di iPhone, pasang Dompi ke Layar Utama dulu (iOS 16.4 ke atas), lalu buka dari ikonnya.</p>`;
+  } else if (Notification.permission === 'denied') {
+    html = `<p style="margin:0"><b>Notifikasi diblokir.</b></p>
+      <p class="hint">Buka info aplikasi Dompi (tekan lama ikonnya) → Notifikasi → Izinkan. Lalu kembali ke sini.</p>`;
+  } else {
+    const sub = await getPushSub();
+    if (!$('#notifBox')) return;
+    if (!sub || !notifAllowed()) {
+      html = `<p style="margin:0 0 12px">Dompi bisa mengingatkan jatah harian, waktu mencatat, dan hari gajian, walaupun aplikasi sedang ditutup.</p>
+        <button class="btn primary block" data-act="notifOn">Aktifkan notifikasi</button>`;
+    } else {
+      html = `<p style="margin:0"><span class="badge ok">AKTIF</span> Notifikasi menyala di HP ini.</p>
+        <div class="stack" style="margin-top:12px">
+          <button class="btn" data-act="notifTest">Kirim notifikasi uji</button>
+        </div>
+        <label class="field"><span>Kode pengingat terjadwal</span>
+          <textarea id="notifCode" class="code-box" readonly rows="4">${esc(subCode(sub))}</textarea></label>
+        <p class="hint">Supaya pengingat pagi & malam bisa datang walau Dompi ditutup, kirim kode ini ke Claude sekali saja. Kode ini hanya alamat kotak notifikasi HP-mu, tanpa data keuangan.</p>
+        <div class="grid2" style="margin-top:12px">
+          <button class="btn primary" data-act="notifCopy">Salin kode</button>
+          ${navigator.share ? '<button class="btn" data-act="notifShare">Bagikan</button>' : '<span></span>'}
+        </div>
+        <button class="btn danger block" data-act="notifOff" style="margin-top:12px">Matikan notifikasi</button>`;
+    }
+  }
+  box.innerHTML = html;
+}
+
+async function notifOn() {
+  if (!pushSupported()) return;
+  let perm;
+  try { perm = await Notification.requestPermission(); } catch (e) { perm = 'denied'; }
+  if (perm !== 'granted') { toast('Izin notifikasi tidak diberikan', 'err'); fillNotifBox(); return; }
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = (await reg.pushManager.getSubscription()) ||
+      (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(VAPID_PUBLIC) }));
+    NP().endpoint = sub.endpoint; save();
+    await fillNotifBox();
+    toast('Notifikasi aktif. Salin kodenya lalu kirim ke Claude.', 'ok');
+  } catch (e) {
+    toast('Gagal mengaktifkan notifikasi. Pastikan ada internet.', 'err');
+  }
+}
+
+// Saat dibuka: beri tahu kalau HP mengganti alamat notifikasi (kode lama tidak berlaku lagi).
+async function checkPushSub() {
+  const np = NP();
+  if (!np.endpoint || !pushSupported()) return;
+  const sub = notifAllowed() ? await getPushSub() : null;
+  if (sub && sub.endpoint === np.endpoint) return;
+  const msg = sub ? 'Kode notifikasi HP berubah. Kirim ulang kode di Setelan → Notifikasi.' : 'Notifikasi terputus. Aktifkan lagi di Setelan → Notifikasi.';
+  if (sub) { np.endpoint = sub.endpoint; save(); }
+  toast(msg, 'info', { label: 'Buka', fn: () => go('settings', { sub: 'notif' }) });
+}
+
 /* ================= Aksi ================= */
 
 const ACT = {
   quick(b) {
     const q = S().quick[+b.dataset.i];
     const t = { id: uid(), type: 'keluar', cat: q.cat, amount: q.amount, note: q.label, date: todayS(), created: Date.now(), photo: false };
+    const before = compute();
     db.txs.push(t);
     if (!save()) { db.txs.pop(); return; }
+    checkBoros(before);
     render();
     toast(`${q.label} ${rp(q.amount)} dicatat`, 'ok', { label: 'Batal', fn: () => {
       db.txs = db.txs.filter(x => x.id !== t.id); save(); render();
@@ -1568,6 +1739,29 @@ const ACT = {
     try { await idb.clear(); } catch (e) { /* abaikan */ }
     go('home'); toast('Semua data dihapus', 'del');
   },
+  notifOn: () => notifOn(),
+  async notifOff() {
+    const sub = await getPushSub();
+    try { if (sub) await sub.unsubscribe(); } catch (e) { /* abaikan */ }
+    NP().endpoint = ''; save();
+    fillNotifBox(); toast('Notifikasi dimatikan di HP ini', 'del');
+  },
+  async notifTest() {
+    const c = compute();
+    const ok = await showLocalNotif('Halo dari Dompi!', `Notifikasi sudah jalan. Sisa jatah hari ini ${rp(c.leftToday)}.`, 'uji');
+    toast(ok ? 'Notifikasi uji terkirim. Cek bilah notifikasi.' : 'Notifikasi uji gagal. Cek izin notifikasi.', ok ? 'ok' : 'err');
+  },
+  async notifCopy() {
+    const ta = $('#notifCode');
+    if (!ta) return;
+    try { await navigator.clipboard.writeText(ta.value); }
+    catch (e) { ta.select(); try { document.execCommand('copy'); } catch (e2) { /* abaikan */ } }
+    toast('Kode disalin. Tempel dan kirim ke Claude.', 'ok');
+  },
+  async notifShare() {
+    const ta = $('#notifCode');
+    if (ta) try { await navigator.share({ title: 'Kode notifikasi Dompi', text: ta.value }); } catch (e) { /* dibatalkan */ }
+  },
   async install() {
     if (!installEvt) return;
     installEvt.prompt();
@@ -1594,6 +1788,16 @@ document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click
 let lastDay = todayS();
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && todayS() !== lastDay) { lastDay = todayS(); if (!sheetOpen) render(); }
+});
+
+// Ketuk notifikasi malam: buka form catat.
+function openFromNotif(act) {
+  if (act !== 'catat') return;
+  if (popOpen()) hideToast();
+  if (!sheetOpen) openForm();
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => {
+  if (e.data && e.data.type === 'notif') openFromNotif(e.data.act);
 });
 
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
@@ -1651,5 +1855,14 @@ renderChrome();
 showSkeleton(state.tab, null);
 applySetupFromHash();
 restoreDraft();
+{
+  const q = new URLSearchParams(location.search);
+  if (q.get('dari') === 'notif') {
+    try { history.replaceState(history.state, '', location.pathname); } catch (e) { /* abaikan */ }
+    if (q.get('act') === 'catat') setTimeout(() => openFromNotif('catat'), SKELETON_MS + 50);
+  }
+}
+queueNotifSync();
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) setTimeout(checkPushSub, 1500);
 requestAnimationFrame(() => requestAnimationFrame(() => { const i = $('.tab-ind'); if (i) i.classList.add('ready'); }));
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(moveIndicator);

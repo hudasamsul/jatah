@@ -559,3 +559,23 @@ body.no-scroll { overflow: hidden; }
 }
 @keyframes shimmer { to { transform: translateX(100%); } }
 #view.fade-in { animation: fadeIn .22s ease-out; }
+
+/* ---------- Notifikasi ---------- */
+.checks { display: flex; flex-direction: column; }
+.check { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-top: 2px dashed rgba(17, 17, 17, .18); cursor: pointer; }
+.check:first-child { border-top: 0; }
+.check > span { display: flex; flex-direction: column; gap: 2px; }
+.check > span > span { font-size: 13px; color: var(--muted); }
+.check input {
+  appearance: none; -webkit-appearance: none; flex: none; width: 26px; height: 26px; margin: 0;
+  background: #fff; border: var(--bw) solid var(--ink); border-radius: 6px; box-shadow: 2px 2px 0 var(--ink);
+  display: grid; place-items: center; cursor: pointer;
+}
+.check input::after { content: ''; width: 7px; height: 13px; border: solid var(--ink); border-width: 0 3.5px 3.5px 0; transform: rotate(45deg) scale(0); margin-top: -3px; transition: transform .15s ease; }
+.check input:checked { background: var(--yellow); }
+.check input:checked::after { transform: rotate(45deg) scale(1); }
+.check input:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.code-box {
+  width: 100%; resize: none; font: 500 12px/1.4 ui-monospace, Consolas, monospace; word-break: break-all;
+  padding: 10px; background: #FFFBEA; border: var(--bw) solid var(--ink); border-radius: 10px; color: var(--ink);
+}
