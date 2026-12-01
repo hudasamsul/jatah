@@ -299,20 +299,22 @@ body.no-scroll { overflow: hidden; }
 .pop-card {
   position: relative; width: min(100%, 340px); overflow: hidden; text-align: center;
   background: #fff; border: var(--bw) solid var(--ink); border-radius: 14px; box-shadow: 6px 6px 0 var(--ink);
-  padding: 22px 18px 20px;
+  padding: 18px 18px 20px;
 }
-.pop-card h3 { font-family: 'Archivo Black', sans-serif; font-size: 22px; margin-top: 12px; }
+.pop-card h3 { font-family: 'Archivo Black', sans-serif; font-size: 22px; margin-top: 6px; }
 .pop-card p { margin-top: 6px; font-weight: 500; line-height: 1.4; }
-.pop-ic {
-  width: 68px; height: 68px; margin: 0 auto; display: grid; place-items: center;
-  border: var(--bw) solid var(--ink); border-radius: 50%; box-shadow: var(--shs);
+.pop-char { position: relative; width: 104px; height: 104px; margin: 0 auto; }
+.pop-char .dompi { width: 104px; height: 104px; }
+.pop-badge {
+  position: absolute; right: -6px; bottom: 8px; width: 36px; height: 36px; display: grid; place-items: center;
+  border: var(--bw) solid var(--ink); border-radius: 50%; box-shadow: var(--shs); background: #fff;
 }
-.pop-ic svg { width: 36px; height: 36px; fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
-.t-ok .pop-ic { background: var(--green); }
-.t-err .pop-ic { background: var(--red); }
-.t-err .pop-ic svg { stroke: #fff; }
-.t-del .pop-ic { background: var(--pink); }
-.t-info .pop-ic { background: var(--blue); }
+.pop-badge svg { width: 18px; height: 18px; fill: none; stroke: var(--ink); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+.t-ok .pop-badge { background: var(--green); }
+.t-err .pop-badge { background: var(--red); }
+.t-err .pop-badge svg { stroke: #fff; }
+.t-del .pop-badge { background: var(--pink); }
+.t-info .pop-badge { background: var(--blue); }
 .pop-actions { display: flex; gap: 10px; margin-top: 18px; }
 .pop-actions .btn { flex: 1; }
 .pop-timer {
@@ -320,17 +322,20 @@ body.no-scroll { overflow: hidden; }
   background: var(--ink); opacity: .2; transform-origin: left;
 }
 .pop.show .pop-timer { animation: timer linear forwards; }
-.pop.show .pop-backdrop { animation: fadeIn .2s ease-out both; }
-.pop.show .pop-card { animation: popIn .24s cubic-bezier(.2, .8, .2, 1) both; }
-.pop.show .pop-card.t-err { animation: popIn .24s cubic-bezier(.2, .8, .2, 1) both, shake .4s .26s ease; }
-.pop.hide .pop-backdrop { animation: fadeOut .18s ease-in both; }
-.pop.hide .pop-card { animation: popOut .18s ease-in both; }
-.pop.show .pop-ic svg path { stroke-dasharray: 48; stroke-dashoffset: 48; animation: draw .4s .15s ease-out forwards; }
-.pop.show .t-ok .pop-ic { animation: pop .35s .1s cubic-bezier(.3, 1.5, .5, 1) both; }
-.pop.show .t-del .pop-ic { animation: wiggle .5s .2s ease-in-out; }
 
-@keyframes popIn { from { opacity: 0; transform: scale(.92) translateY(8px); } to { opacity: 1; transform: none; } }
-@keyframes popOut { to { opacity: 0; transform: scale(.95); } }
+/* Masuk: memudar sambil naik pelan. Keluar: memudar sambil turun sedikit. Tanpa pantulan atau getaran. */
+.pop.show .pop-backdrop { animation: fadeIn .32s ease-out both; }
+.pop.show .pop-card { animation: popIn .42s cubic-bezier(.16, 1, .3, 1) both; }
+.pop.hide .pop-backdrop { animation: fadeOut .3s ease both; }
+.pop.hide .pop-card { animation: popOut .3s cubic-bezier(.4, 0, .6, 1) both; }
+.pop.show .pop-char { animation: charIn .5s .08s cubic-bezier(.16, 1, .3, 1) both; }
+.pop.show .pop-badge { animation: badgeIn .4s .28s cubic-bezier(.16, 1, .3, 1) both; }
+.pop.show .pop-badge svg path { stroke-dasharray: 48; stroke-dashoffset: 48; animation: draw .45s .4s ease-out forwards; }
+
+@keyframes popIn { from { opacity: 0; transform: translateY(18px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes popOut { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(12px) scale(.97); } }
+@keyframes charIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes badgeIn { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
 @keyframes fadeIn { from { opacity: 0; } }
 @keyframes fadeOut { to { opacity: 0; } }
 @keyframes shake {

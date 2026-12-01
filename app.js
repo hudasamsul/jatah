@@ -263,10 +263,10 @@ window.addEventListener('resize', () => { moveIndicator(); setNavHeight(); });
 /* ---------- Pop-up notifikasi (tengah layar) ---------- */
 
 const POP = {
-  ok: { title: 'Berhasil', icon: '<path d="M5 12.5l4.5 4.5L19 7.5"/>' },
-  err: { title: 'Gagal', icon: '<path d="M7 7l10 10M17 7L7 17"/>' },
-  del: { title: 'Dihapus', icon: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>' },
-  info: { title: 'Info', icon: '<path d="M12 7.5v.5M12 11v6"/>' }
+  ok: { title: 'Berhasil', mood: 'happy', icon: '<path d="M5 12.5l4.5 4.5L19 7.5"/>' },
+  err: { title: 'Gagal', mood: 'shocked', icon: '<path d="M7 7l10 10M17 7L7 17"/>' },
+  del: { title: 'Dihapus', mood: 'sad', icon: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>' },
+  info: { title: 'Info', mood: 'hello', icon: '<path d="M12 7.5v.5M12 11v6"/>' }
 };
 let popTimer, popHideTimer, popAfter = null;
 // type: 'ok' (berhasil), 'err' (gagal), 'del' (hapus), 'info'. action: { label, fn } mis. Batal. after: dijalankan saat ditutup.
@@ -279,7 +279,10 @@ function toast(msg, type = 'ok', action, after) {
   popAfter = after || null;
   el.innerHTML = `<div class="pop-backdrop" data-pop="close"></div>
     <div class="pop-card t-${kind}" role="${kind === 'err' ? 'alertdialog' : 'status'}" aria-live="polite" aria-labelledby="popTitle">
-      <div class="pop-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${POP[kind].icon}</svg></div>
+      <div class="pop-char mood-${POP[kind].mood}" style="--dc:${MOODS[POP[kind].mood].color};--dc2:${MOODS[POP[kind].mood].dark}">
+        ${dompiSvg(POP[kind].mood)}
+        <span class="pop-badge"><svg viewBox="0 0 24 24" aria-hidden="true">${POP[kind].icon}</svg></span>
+      </div>
       <h3 id="popTitle">${POP[kind].title}</h3>
       <p>${esc(msg)}</p>
       <div class="pop-actions">
@@ -308,7 +311,7 @@ function hideToast() {
   el.classList.add('hide');
   const after = popAfter;
   popAfter = null;
-  popHideTimer = setTimeout(() => { el.hidden = true; el.classList.remove('hide'); if (after) after(); }, reduceMotion() ? 0 : 200);
+  popHideTimer = setTimeout(() => { el.hidden = true; el.classList.remove('hide'); if (after) after(); }, reduceMotion() ? 0 : 300);
 }
 const popOpen = () => !$('#pop').hidden;
 
