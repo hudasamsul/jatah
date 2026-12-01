@@ -260,41 +260,57 @@ function setNavHeight() {
 }
 window.addEventListener('resize', () => { moveIndicator(); setNavHeight(); });
 
-/* ---------- Notifikasi ---------- */
+/* ---------- Pop-up notifikasi (tengah layar) ---------- */
 
-const TOAST_ICON = {
-  ok: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
-  err: '<path d="M7 7l10 10M17 7L7 17"/>',
-  del: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
-  info: '<path d="M12 7.5v.5M12 11v6"/>'
+const POP = {
+  ok: { title: 'Berhasil', icon: '<path d="M5 12.5l4.5 4.5L19 7.5"/>' },
+  err: { title: 'Gagal', icon: '<path d="M7 7l10 10M17 7L7 17"/>' },
+  del: { title: 'Dihapus', icon: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>' },
+  info: { title: 'Info', icon: '<path d="M12 7.5v.5M12 11v6"/>' }
 };
-let toastTimer, toastHideTimer;
-// type: 'ok' (berhasil), 'err' (gagal), 'del' (hapus), 'info'. action: { label, fn } untuk tombol Batal.
-function toast(msg, type = 'ok', action) {
-  const el = $('#toast');
-  const dur = action ? 5000 : type === 'err' ? 3500 : 2600;
-  clearTimeout(toastTimer);
-  clearTimeout(toastHideTimer);
-  el.className = 'toast t-' + type;
-  el.setAttribute('role', type === 'err' ? 'alert' : 'status');
-  el.innerHTML = `<span class="t-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${TOAST_ICON[type] || TOAST_ICON.info}</svg></span>
-    <span class="t-msg">${esc(msg)}</span>
-    ${action ? `<button type="button">${esc(action.label)}</button>` : ''}
-    <i class="t-timer" style="animation-duration:${dur}ms"></i>`;
+let popTimer, popHideTimer, popAfter = null;
+// type: 'ok' (berhasil), 'err' (gagal), 'del' (hapus), 'info'. action: { label, fn } mis. Batal. after: dijalankan saat ditutup.
+function toast(msg, type = 'ok', action, after) {
+  const el = $('#pop');
+  const kind = POP[type] ? type : 'info';
+  const dur = action ? 5000 : kind === 'err' ? 4000 : kind === 'info' ? 2400 : 1700;
+  clearTimeout(popTimer);
+  clearTimeout(popHideTimer);
+  popAfter = after || null;
+  el.innerHTML = `<div class="pop-backdrop" data-pop="close"></div>
+    <div class="pop-card t-${kind}" role="${kind === 'err' ? 'alertdialog' : 'status'}" aria-live="polite" aria-labelledby="popTitle">
+      <div class="pop-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${POP[kind].icon}</svg></div>
+      <h3 id="popTitle">${POP[kind].title}</h3>
+      <p>${esc(msg)}</p>
+      <div class="pop-actions">
+        ${action ? `<button class="btn" data-pop="action">${esc(action.label)}</button>` : ''}
+        <button class="btn ${kind === 'err' ? 'danger' : 'primary'}" data-pop="close">Oke</button>
+      </div>
+      <i class="pop-timer" style="animation-duration:${dur}ms"></i>
+    </div>`;
   el.hidden = false;
-  void el.offsetWidth; // ulang animasi kalau notifikasi sebelumnya masih tampil
+  el.classList.remove('hide', 'show');
+  void el.offsetWidth; // ulang animasi kalau pop-up sebelumnya masih tampil
   el.classList.add('show');
-  if (action) el.querySelector('button').onclick = () => { hideToast(); action.fn(); };
-  toastTimer = setTimeout(hideToast, dur);
+  el.onclick = e => {
+    const b = e.target.closest('[data-pop]');
+    if (!b) return;
+    hideToast();
+    if (b.dataset.pop === 'action' && action) action.fn();
+  };
+  popTimer = setTimeout(hideToast, dur);
 }
 function hideToast() {
-  const el = $('#toast');
-  clearTimeout(toastTimer);
-  if (el.hidden) return;
+  const el = $('#pop');
+  clearTimeout(popTimer);
+  if (el.hidden || el.classList.contains('hide')) return;
   el.classList.remove('show');
   el.classList.add('hide');
-  toastHideTimer = setTimeout(() => { el.hidden = true; el.classList.remove('hide'); }, reduceMotion() ? 0 : 300);
+  const after = popAfter;
+  popAfter = null;
+  popHideTimer = setTimeout(() => { el.hidden = true; el.classList.remove('hide'); if (after) after(); }, reduceMotion() ? 0 : 200);
 }
+const popOpen = () => !$('#pop').hidden;
 
 /* ---------- Modal dari bawah ---------- */
 
@@ -319,6 +335,7 @@ function closeSheet(fromBack = false) {
   setAddButton(false);
   $('.sheet-panel').style.transform = '';
   document.body.classList.remove('no-scroll');
+  clearDraft();
   if (!fromBack && history.state && history.state.sheet) { skipPop = true; try { history.back(); } catch (e) { skipPop = false; } }
   setTimeout(() => { if (!sheetOpen) { sheet.hidden = true; sheetBody.innerHTML = ''; F = null; } }, reduceMotion() ? 0 : 380);
 }
@@ -332,6 +349,8 @@ function setAddButton(open) {
 let skipPop = false;
 window.addEventListener('popstate', e => {
   if (skipPop) { skipPop = false; return; }
+  // Kamera terbuka: tombol kembali menutup kamera, form tetap terbuka.
+  if (!$('#cam').hidden) { closeCamera(); try { history.pushState({ sheet: 1 }, ''); } catch (err) { /* abaikan */ } return; }
   if (sheetOpen) { closeSheet(true); return; }
   const st = e.state;
   if (!st || st.root) {
@@ -343,7 +362,12 @@ window.addEventListener('popstate', e => {
   if (st.sheet) return;
   go(st.tab || 'home', { sub: st.sub || null }, false);
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (popOpen()) hideToast();
+  else if (!$('#cam').hidden) closeCamera();
+  else closeSheet();
+});
 
 // Geser pegangan modal ke bawah untuk menutup.
 (() => {
@@ -412,6 +436,7 @@ function renderHome() {
   const wk = c.weeks.find(w => w.current) || (c.beforeStart ? c.weeks[0] : null);
   view.innerHTML = `
     ${!S().configured ? `<button class="card banner" data-act="goSettings">Selamat datang! Ketuk di sini untuk mengisi gaji, tanggal gajian, dan saldo sekarang. Atau scan QR setup dari laptop.</button>` : ''}
+    ${mascotHtml(c)}
     ${c.beforeStart ? `<div class="card banner info">Pencatatan mulai ${dLong(c.s)}. Angka di bawah adalah rencana jatah harianmu.</div>` : ''}
     <section class="card hero">
       <div class="label">Sisa jatah hari ini</div>
@@ -441,6 +466,85 @@ function renderHome() {
       <h2>Hari ini</h2>
       ${todays.length ? `<div class="list">${todays.map(x => txRow(x)).join('')}</div>` : '<p class="muted">Belum ada catatan hari ini.</p>'}
     </section>`;
+}
+
+/* ---------- Dompi: karakter dompet yang ikut merasakan kondisi keuanganmu ---------- */
+
+const MOODS = {
+  hello: { color: '#7BE495', dark: '#4FCB72', tips: () => ['Halo, aku Dompi! Atur gaji dan saldomu dulu, yuk.', 'Ketuk kotak biru di atas untuk mulai.'] },
+  happy: { color: '#7BE495', dark: '#4FCB72', tips: c => [
+    `Mantap! Masih ada ${rp(Math.max(0, c.leftToday))} untuk hari ini.`,
+    'Sisa jatah hari ini bisa jadi tabungan, lho.',
+    'Bawa botol minum dari kos, hemat 3-5rb sekali beli.',
+    'Catat tiap malam, cukup 2 menit.'] },
+  worried: { color: '#FFC266', dark: '#FF9F1C', tips: () => [
+    'Jatahmu mulai tipis. Rem jajan dulu, ya.',
+    'Coba kurangi rokok hari ini.',
+    'Makan di warteg lebih hemat daripada pesan antar.'] },
+  shocked: { color: '#FFC266', dark: '#FF9F1C', tips: () => [
+    'Waduh, jatah hari ini sudah kelewatan!',
+    'Tenang, jatah hari berikutnya otomatis menyesuaikan.',
+    'Besok coba lebih hemat sedikit, ya.'] },
+  sad: { color: '#FF9C94', dark: '#FF6B5E', tips: () => [
+    'Uangnya mepet. Utamakan makan dan ongkos kerja dulu.',
+    'Jangan pinjol, ya. Lebih baik minta tolong keluarga atau teman.',
+    'Cek lagi catatanmu, siapa tahu ada yang salah ketik.'] },
+  sleepy: { color: '#9EDCFF', dark: '#5CC8FF', tips: () => [
+    'Zzz... sudah gajian? Catat gajinya dulu, ya.',
+    'Habis gajian, langsung sisihkan kos dan tabungan.'] }
+};
+function moodOf(c) {
+  if (!S().configured) return 'hello';
+  return { 'AMAN': 'happy', 'KETAT': 'worried', 'LEWAT JATAH': 'shocked', 'BELUM GAJIAN': 'sleepy' }[c.status.t] || 'sad';
+}
+function dompiSvg(m) {
+  const eyesOpen = '<ellipse class="d-eye" cx="47" cy="70" rx="4.5" ry="6"/><ellipse class="d-eye" cx="73" cy="70" rx="4.5" ry="6"/>';
+  const brows = '<path class="d-line" d="M40 61 L52 57 M80 61 L68 57"/>';
+  const eyes = {
+    hello: eyesOpen,
+    happy: '<path class="d-line" d="M41 71 Q47 63 53 71 M67 71 Q73 63 79 71"/>',
+    worried: eyesOpen + brows,
+    shocked: '<circle class="d-eye" cx="47" cy="69" r="7"/><circle class="d-eye" cx="73" cy="69" r="7"/><circle class="d-shine" cx="49.5" cy="66.5" r="2.2"/><circle class="d-shine" cx="75.5" cy="66.5" r="2.2"/>',
+    sad: eyesOpen + brows,
+    sleepy: '<path class="d-line" d="M41 71 H53 M67 71 H79"/>'
+  }[m];
+  const mouth = {
+    hello: '<path class="d-line" d="M50 82 Q60 91 70 82"/>',
+    happy: '<path class="d-line d-fill" d="M49 81 Q60 95 71 81 Z"/>',
+    worried: '<path class="d-line" d="M50 87 Q55 82 60 86 Q65 90 70 85"/>',
+    shocked: '<ellipse class="d-mouth" cx="60" cy="87" rx="5" ry="6.5"/>',
+    sad: '<path class="d-line" d="M50 90 Q60 80 70 90"/>',
+    sleepy: '<path class="d-line" d="M55 86 Q60 89 65 86"/>'
+  }[m];
+  const coin = (m === 'happy' || m === 'hello')
+    ? '<g class="d-coin"><circle class="d-coin-c" cx="60" cy="28" r="13"/><text x="60" y="32.5" text-anchor="middle">Rp</text></g>' : '';
+  const extra = {
+    worried: '<path class="d-sweat" d="M100 40 Q106 50 100 54 Q94 50 100 40 Z"/>',
+    shocked: '<path class="d-sweat" d="M100 40 Q106 50 100 54 Q94 50 100 40 Z"/>',
+    sad: '<path class="d-tear" d="M47 78 Q51 85 47 88 Q43 85 47 78 Z"/>',
+    sleepy: '<text class="d-z" x="98" y="36">z</text><text class="d-z d-z2" x="106" y="24">Z</text>'
+  }[m] || '';
+  return `<svg class="dompi" viewBox="0 0 120 120" aria-hidden="true">
+    <ellipse class="d-shadow" cx="60" cy="112" rx="30" ry="5"/>
+    <g class="d-body">
+      ${coin}
+      <path class="d-limb" d="M46 100 v8 M74 100 v8"/>
+      <path class="d-limb d-arm-l" d="M20 74 Q8 70 10 60"/>
+      <path class="d-limb d-arm-r" d="M100 74 Q112 70 110 60"/>
+      <rect class="d-main" x="18" y="34" width="84" height="68" rx="14"/>
+      <path class="d-flap" d="M18 52 Q18 34 34 34 H86 Q102 34 102 52 V56 H18 Z"/>
+      <rect class="d-clasp" x="90" y="48" width="18" height="14" rx="4"/>
+      <circle class="d-cheek" cx="36" cy="81" r="5"/><circle class="d-cheek" cx="84" cy="81" r="5"/>
+      ${eyes}${mouth}${extra}
+    </g>
+  </svg>`;
+}
+function mascotHtml(c) {
+  const m = moodOf(c), tips = MOODS[m].tips(c);
+  return `<section class="card mascot mood-${m}" style="--dc:${MOODS[m].color};--dc2:${MOODS[m].dark}">
+    <button class="mascot-btn" data-act="mascot" aria-label="Ketuk Dompi untuk tips lain">${dompiSvg(m)}</button>
+    <div class="bubble"><b>DOMPI</b><p id="mascotMsg">${esc(tips[(state.tipI || 0) % tips.length])}</p></div>
+  </section>`;
 }
 
 /* ================= Catat / ubah ================= */
@@ -476,7 +580,7 @@ function renderAdd() {
     <section class="card">
       <h2>Struk</h2>
       <div class="grid2">
-        <label class="btn pink" for="camIn">Foto struk</label>
+        <button class="btn pink" data-act="camOpen">Foto struk</button>
         <label class="btn" for="picIn">Pilih gambar</label>
       </div>
       <input id="camIn" type="file" accept="image/*" capture="environment" hidden>
@@ -501,7 +605,11 @@ function renderAdd() {
   });
   $('#fNote').addEventListener('input', e => { F.note = e.target.value; });
   $('#fDate').addEventListener('change', e => { if (e.target.value) F.date = e.target.value; });
-  for (const id of ['camIn', 'picIn']) $('#' + id).addEventListener('change', e => { handlePhoto(e.target.files[0]); e.target.value = ''; });
+  for (const id of ['camIn', 'picIn']) {
+    const inp = $('#' + id);
+    inp.addEventListener('click', saveDraft); // jaga-jaga kalau halaman ditutup Android saat galeri/kamera terbuka
+    inp.addEventListener('change', e => { handlePhoto(e.target.files[0]); e.target.value = ''; });
+  }
   if (hasPhoto) showPhoto();
 }
 
@@ -520,27 +628,41 @@ async function showPhoto() {
 function ocrHtml() {
   const o = F && F.ocr;
   if (!o) return '';
-  if (o.st === 'loading') return `<div class="note">Membaca struk... ${Math.round(o.p * 100)}%${o.p === 0 ? ' (pertama kali perlu unduh pembaca struk, tunggu sebentar)' : ''}</div>${bar(o.p, 1)}`;
+  if (o.st === 'loading') {
+    const reading = o.stage === 'read';
+    return `<div class="note">${reading ? `Membaca struk... ${Math.round(o.p * 100)}%` : 'Menyiapkan pembaca struk... (pertama kali butuh internet, tunggu sebentar)'}</div>${bar(reading ? o.p : 0.05, 1)}`;
+  }
   if (o.st === 'err') return `<div class="note err">${esc(o.msg)}</div>`;
   const r = o.r;
-  const got = [r.total ? 'total ' + rp(r.total) : '', r.date ? 'tanggal ' + dShort(r.date) : '', r.store ? 'toko ' + r.store : ''].filter(Boolean);
-  return got.length
-    ? `<div class="note good">Terbaca: ${esc(got.join(', '))}. Cek lagi angkanya sebelum simpan.</div>`
-    : `<div class="note err">Tulisan struk kurang jelas. Isi nominal manual, fotonya tetap tersimpan.</div>`;
+  const picks = (r.candidates || []).filter(n => n !== F.amount).slice(0, 6);
+  const pickHtml = picks.length ? `<div class="hint" style="margin-top:4px">Bukan angka itu? Ketuk angka yang benar:</div>
+    <div class="chips">${picks.map(n => `<button class="chip" data-act="fpick" data-v="${n}">${rp(n)}</button>`).join('')}</div>` : '';
+  if (!r.total) return `<div class="note err">Total belum ketemu. Isi nominal manual${picks.length ? ' atau ketuk angka di bawah' : ''}.</div>${pickHtml}`;
+  const info = [r.date ? 'tanggal ' + dShort(r.date) : '', r.store ? 'toko ' + r.store : ''].filter(Boolean).join(', ');
+  return `<div class="note good">Nominal terisi <b>${rp(r.total)}</b>${r.checked ? ' (cocok dengan tunai − kembalian)' : ''}${info ? '. Juga ' + esc(info) : ''}. Cek lagi, lalu Simpan.</div>${pickHtml}`;
 }
 function updOcr() { const b = $('#ocrBox'); if (b) b.innerHTML = ocrHtml(); }
+function flashAmount() {
+  sheetBody.scrollTo({ top: 0, behavior: reduceMotion() ? 'auto' : 'smooth' });
+  const a = $('#fAmount');
+  if (!a) return;
+  a.classList.remove('flash');
+  void a.offsetWidth;
+  a.classList.add('flash');
+}
 
 async function handlePhoto(file) {
   if (!file || !F) return;
+  clearDraft();
   const form = F;
   try { form.newPhoto = await compressPhoto(file); form.removePhoto = false; }
-  catch (e) { toast('Gambar tidak bisa dibuka', 'err'); return; }
+  catch (e) { toast('Gambar tidak bisa dibuka. Coba foto ulang.', 'err'); return; }
   if (F !== form) return;
   showPhoto();
-  form.ocr = { st: 'loading', p: 0 };
+  form.ocr = { st: 'loading', stage: 'prep', p: 0 };
   updOcr();
   try {
-    const r = await readReceipt(file, p => { form.ocr.p = p; if (F === form) updOcr(); });
+    const r = await readReceipt(file, (stage, p) => { form.ocr = { st: 'loading', stage, p }; if (F === form) updOcr(); });
     form.ocr = { st: 'done', r };
     if (r.total) form.amount = r.total;
     if (r.date) form.date = r.date;
@@ -551,11 +673,81 @@ async function handlePhoto(file) {
       ? 'Struk gagal dibaca. Isi nominal manual, fotonya tetap tersimpan.'
       : 'Pembaca struk perlu internet sekali untuk diunduh. Isi manual dulu, fotonya tetap tersimpan.' };
   }
-  if (F === form && sheetOpen) renderAdd();
+  if (F === form && sheetOpen) {
+    renderAdd();
+    if (form.ocr.st === 'done' && form.ocr.r.total) flashAmount();
+  }
 }
 
+/* ---------- Draf form (kalau halaman sempat ditutup Android) ---------- */
+
+const DRAFT_KEY = 'jatah.draft';
+function saveDraft() {
+  if (!F) return;
+  try {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ t: Date.now(), f: { id: F.id, type: F.type, amount: F.amount, cat: F.cat, note: F.note, date: F.date } }));
+  } catch (e) { /* abaikan */ }
+}
+function clearDraft() { try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* abaikan */ } }
+function restoreDraft() {
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch (e) { d = null; }
+  clearDraft();
+  if (!d || !d.f || Date.now() - d.t > 15 * 60 * 1000) return;
+  const editId = d.f.id && db.txs.some(x => x.id === d.f.id) ? d.f.id : null;
+  openForm(editId);
+  Object.assign(F, { type: d.f.type, amount: d.f.amount, cat: d.f.cat, note: d.f.note || '', date: d.f.date || todayS() });
+  renderAdd();
+  toast('Isian form dipulihkan. Halaman sempat tertutup, silakan pilih fotonya lagi.', 'info');
+}
+
+/* ---------- Kamera di dalam aplikasi ---------- */
+
+let camStream = null;
+async function openCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { saveDraft(); $('#camIn').click(); return; }
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false
+    });
+  } catch (e) {
+    toast(e && e.name === 'NotAllowedError'
+      ? 'Izin kamera ditolak. Izinkan kamera untuk aplikasi ini, atau pakai tombol Pilih gambar.'
+      : 'Kamera tidak bisa dibuka. Pakai tombol Pilih gambar.', 'err');
+    return;
+  }
+  const video = $('#camVideo');
+  video.srcObject = camStream;
+  $('#cam').hidden = false;
+  try { await video.play(); } catch (e) { /* abaikan */ }
+}
+function closeCamera() {
+  if (camStream) camStream.getTracks().forEach(t => t.stop());
+  camStream = null;
+  $('#camVideo').srcObject = null;
+  $('#cam').hidden = true;
+}
+async function shootCamera() {
+  const v = $('#camVideo');
+  if (!v.videoWidth) { toast('Kamera belum siap, coba lagi.', 'err'); return; }
+  const cv = document.createElement('canvas');
+  cv.width = v.videoWidth;
+  cv.height = v.videoHeight;
+  cv.getContext('2d').drawImage(v, 0, 0);
+  closeCamera();
+  const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.92));
+  if (blob) handlePhoto(blob);
+}
+$('#cam').addEventListener('click', e => {
+  const b = e.target.closest('[data-cam]');
+  if (!b) return;
+  if (b.dataset.cam === 'cancel') closeCamera();
+  else if (b.dataset.cam === 'shot') shootCamera();
+  else if (b.dataset.cam === 'gallery') { closeCamera(); saveDraft(); const p = $('#picIn'); if (p) p.click(); }
+});
+
 async function saveForm() {
-  if (!(F.amount > 0)) { toast('Isi nominal dulu', 'err'); $('#fAmount').focus(); return; }
+  if (!(F.amount > 0)) { toast('Isi nominal dulu', 'err', null, () => { const a = $('#fAmount'); if (a) a.focus(); }); return; }
   if (!F.date) { toast('Isi tanggal dulu', 'err'); return; }
   const isNew = !F.id;
   const id = F.id || uid();
@@ -622,27 +814,76 @@ async function compressPhoto(file) {
   return new Promise((res, rej) => cv.toBlob(b => (b ? res(b) : rej(new Error('toBlob'))), 'image/jpeg', 0.6));
 }
 
-async function readReceipt(file, onProgress) {
-  await loadTesseract();
-  const cv = await toCanvas(file, 1800);
-  // Abu-abu + kontras supaya struk kertas thermal yang pudar lebih terbaca.
-  const ctx = cv.getContext('2d');
-  const img = ctx.getImageData(0, 0, cv.width, cv.height);
-  const px = img.data;
-  for (let i = 0; i < px.length; i += 4) {
-    const g = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
-    const v = Math.max(0, Math.min(255, (g - 128) * 1.5 + 140));
-    px[i] = px[i + 1] = px[i + 2] = v;
+// Ubah foto jadi hitam-putih tegas dengan ambang lokal (Bradley), tahan bayangan dan kertas thermal pudar.
+function binarize(cv) {
+  const w = cv.width, h = cv.height, ctx = cv.getContext('2d');
+  const img = ctx.getImageData(0, 0, w, h), px = img.data;
+  const gray = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) gray[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
+  const integral = new Float64Array((w + 1) * (h + 1));
+  for (let y = 1; y <= h; y++) {
+    let row = 0;
+    for (let x = 1; x <= w; x++) {
+      row += gray[(y - 1) * w + (x - 1)];
+      integral[y * (w + 1) + x] = integral[(y - 1) * (w + 1) + x] + row;
+    }
+  }
+  const r = Math.max(8, Math.round(w / 32)), t = 0.15;
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
+      const area = (x1 - x0) * (y1 - y0);
+      const s = integral[y1 * (w + 1) + x1] - integral[y0 * (w + 1) + x1] - integral[y1 * (w + 1) + x0] + integral[y0 * (w + 1) + x0];
+      const v = gray[y * w + x] * area <= s * (1 - t) ? 0 : 255;
+      const k = (y * w + x) * 4;
+      px[k] = px[k + 1] = px[k + 2] = v;
+    }
   }
   ctx.putImageData(img, 0, 0);
-  const worker = await Tesseract.createWorker('ind', 1, {
-    logger: m => { if (m.status === 'recognizing text') onProgress(m.progress || 0); }
-  });
+  return cv;
+}
+
+async function prepForOcr(file) {
+  const bmp = await createImageBitmap(file);
+  // Perbesar struk kecil (screenshot) dan kecilkan foto besar supaya tulisan ±30px tingginya.
+  const k = Math.min(2.5, Math.max(1600 / bmp.width, Math.min(1, 2400 / Math.max(bmp.width, bmp.height))));
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(bmp.width * k);
+  cv.height = Math.round(bmp.height * k);
+  const ctx = cv.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bmp, 0, 0, cv.width, cv.height);
+  bmp.close && bmp.close();
+  return binarize(cv);
+}
+
+// Satu pembaca dipakai ulang selama aplikasi terbuka, ditutup setelah 90 detik tidak dipakai.
+let tessWorker = null, tessIdle = null, ocrProgress = null;
+function getWorker() {
+  if (!tessWorker) {
+    tessWorker = loadTesseract()
+      .then(() => Tesseract.createWorker('ind', 1, {
+        logger: m => { if (ocrProgress) ocrProgress(m.status === 'recognizing text' ? 'read' : 'prep', m.progress || 0); }
+      }))
+      .catch(e => { tessWorker = null; throw e; });
+  }
+  return tessWorker;
+}
+async function readReceipt(file, onProgress) {
+  ocrProgress = onProgress;
+  clearTimeout(tessIdle);
   try {
+    const [worker, cv] = await Promise.all([getWorker(), prepForOcr(file)]);
     const { data } = await worker.recognize(cv);
     return parseReceipt(data.text || '');
   } finally {
-    await worker.terminate();
+    ocrProgress = null;
+    tessIdle = setTimeout(async () => {
+      const w = tessWorker;
+      tessWorker = null;
+      if (w) { try { (await w).terminate(); } catch (e) { /* abaikan */ } }
+    }, 90000);
   }
 }
 
@@ -662,6 +903,8 @@ function parseNumber(str) {
   return Number.isFinite(n) ? n : 0;
 }
 function numbersIn(line) {
+  // Rapikan salah baca umum: "32. 900" -> "32.900", huruf O di antara angka -> 0.
+  line = line.replace(/(\d)[.,]\s+(\d{3})\b/g, '$1.$2').replace(/(?<=\d[\d.,oO]*)[oO]/g, '0');
   return (line.match(/\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{2})?|\d{3,9}/g) || []).map(parseNumber).filter(n => n >= 100);
 }
 
@@ -691,6 +934,26 @@ function parseReceipt(text) {
   }
   if (total >= 10000000) total = 0;
 
+  // Cek silang: total seharusnya = tunai - kembalian. Harga di Indonesia hampir selalu kelipatan 100.
+  const valOf = re => {
+    for (let i = 0; i < U.length; i++) {
+      if (!re.test(U[i])) continue;
+      let n = numbersIn(U[i]);
+      if (!n.length && U[i + 1]) n = numbersIn(U[i + 1]);
+      if (n.length) return n[n.length - 1];
+    }
+    return 0;
+  };
+  const tunai = valOf(/TUNAI|CASH/), kembali = valOf(/KEMBALI/);
+  const diff = tunai && kembali && tunai > kembali ? tunai - kembali : 0;
+  let checked = false;
+  if (diff) {
+    if (!total) total = diff;
+    else if (total === diff) checked = true;
+    else if (total % 100 !== 0 && diff % 100 === 0) { total = diff; checked = true; }
+  }
+  const candidates = [...new Set(U.flatMap(numbersIn))].filter(n => n >= 500 && n < 10000000 && n !== total && !(n >= 2020 && n <= 2035)).sort((a, b) => b - a);
+
   let date = null;
   const joined = U.join(' ');
   let m = joined.match(/\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})\b/);
@@ -708,7 +971,7 @@ function parseReceipt(text) {
     const n = (joined.match(re) || []).length;
     if (n > best) { best = n; cat = k; }
   }
-  return { total, date, store, cat: cat || 'Lain-lain', text };
+  return { total, checked, candidates: [total, ...candidates].filter(Boolean).slice(0, 8), date, store, cat: cat || 'Lain-lain', text };
 }
 function mkDate(d, mo, y) {
   d = Number(d); mo = Number(mo); y = Number(y);
@@ -990,6 +1253,17 @@ const ACT = {
   fsave: () => saveForm(),
   fcancel: () => closeSheet(),
   fdel() { if (confirm('Hapus catatan ini?')) deleteTx(F.id); },
+  camOpen: () => openCamera(),
+  fpick(b) { F.amount = Number(b.dataset.v) || 0; renderAdd(); flashAmount(); },
+  mascot(b) {
+    state.tipI = (state.tipI || 0) + 1;
+    const c = compute(), tips = MOODS[moodOf(c)].tips(c);
+    const msg = $('#mascotMsg');
+    if (msg) { msg.textContent = tips[state.tipI % tips.length]; msg.parentNode.classList.remove('say'); void msg.offsetWidth; msg.parentNode.classList.add('say'); }
+    const svg = b.querySelector('svg');
+    svg.classList.remove('jump'); void svg.getBoundingClientRect(); svg.classList.add('jump');
+    setTimeout(() => svg.classList.remove('jump'), 600);
+  },
   fphotoDel() { F.newPhoto = null; F.removePhoto = true; F.ocr = null; renderAdd(); },
   pshift(b) { state[b.dataset.k] += Number(b.dataset.n); state.budDraft = null; render(); },
   bedit() { state.budDraft = clone(compute(todayS(), state.budPeriod).plan); render(); },
@@ -1122,5 +1396,6 @@ document.addEventListener('touchmove', e => { if (e.touches && e.touches.length 
 setNavHeight();
 render();
 applySetupFromHash();
+restoreDraft();
 requestAnimationFrame(() => requestAnimationFrame(() => { const i = $('.tab-ind'); if (i) i.classList.add('ready'); }));
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(moveIndicator);

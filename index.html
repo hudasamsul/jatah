@@ -92,7 +92,18 @@
       </section>
     </div>
 
-    <div id="toast" class="toast" role="status" hidden></div>
+    <div id="cam" class="cam" hidden>
+      <video id="camVideo" playsinline muted></video>
+      <div class="cam-frame" aria-hidden="true"></div>
+      <p class="cam-tip">Posisikan struk di dalam kotak. Pastikan terang dan tidak buram.</p>
+      <div class="cam-bar">
+        <button class="btn" data-cam="cancel">Batal</button>
+        <button class="cam-shot" data-cam="shot" aria-label="Ambil foto struk"></button>
+        <button class="btn" data-cam="gallery">Galeri</button>
+      </div>
+    </div>
+
+    <div id="pop" class="pop" hidden></div>
     <script src="app.js"></script>
   </body>
 </html>
