@@ -1,5 +1,5 @@
 // Naikkan versi setiap kali file aplikasi diubah supaya HP mengambil versi baru.
-const VERSION = 'jatah-v7';
+const VERSION = 'jatah-v8';
 // Font dan pembaca struk disimpan terpisah supaya tidak diunduh ulang setiap ada versi baru.
 const CDN_CACHE = 'jatah-cdn';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];

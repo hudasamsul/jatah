@@ -952,6 +952,11 @@ function parseReceipt(text) {
     else if (total === diff) checked = true;
     else if (total % 100 !== 0 && diff % 100 === 0) { total = diff; checked = true; }
   }
+  // Salah baca 1 digit (32.906 padahal 32.900): ambil angka kelipatan 100 yang sangat dekat di struk.
+  if (total && total % 100 !== 0) {
+    const near = [...new Set(U.flatMap(numbersIn))].find(n => n % 100 === 0 && Math.abs(n - total) <= total * 0.01);
+    if (near) total = near;
+  }
   const candidates = [...new Set(U.flatMap(numbersIn))].filter(n => n >= 500 && n < 10000000 && n !== total && !(n >= 2020 && n <= 2035)).sort((a, b) => b - a);
 
   let date = null;
