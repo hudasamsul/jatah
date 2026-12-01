@@ -1,8 +1,8 @@
 // Naikkan versi setiap kali file aplikasi diubah supaya HP mengambil versi baru.
-const VERSION = 'jatah-v9';
+const VERSION = 'jatah-v10';
 // Font dan pembaca struk disimpan terpisah supaya tidak diunduh ulang setiap ada versi baru.
 const CDN_CACHE = 'jatah-cdn';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/dompi-happy.png', 'icons/dompi-sad.png'];
 
 self.addEventListener('install', e => {
   // cache: 'reload' melewati cache HTTP browser, jadi yang tersimpan pasti file terbaru.
@@ -36,8 +36,8 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  // Font dan pembaca struk dari CDN: ambil dari simpanan dulu, unduh sekali saja.
-  if (/fonts\.(googleapis|gstatic)\.com|cdn\.jsdelivr\.net/.test(url.host)) {
+  // Font, pembaca struk, dan pembuat PDF dari CDN: ambil dari simpanan dulu, unduh sekali saja.
+  if (/fonts\.(googleapis|gstatic)\.com|cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com/.test(url.host)) {
     e.respondWith(
       caches.match(req).then(hit => hit || fetch(req).then(res => {
         if (res.ok || res.type === 'opaque') { const copy = res.clone(); caches.open(CDN_CACHE).then(c => c.put(req, copy)); }

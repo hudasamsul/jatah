@@ -210,6 +210,9 @@ let sheetOpen = false;
 const reduceMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
 // Setiap pindah halaman dicatat di riwayat browser, jadi tombol kembali HP mundur ke halaman sebelumnya.
+// Saat pindah halaman, kerangka (skeleton) tampil sebentar lalu diganti isi aslinya.
+const SKELETON_MS = 320;
+let skelTimer = null;
 function go(tab, opts = {}, push = true) {
   const prevTab = state.tab, prevSub = state.sub || null;
   const from = TABS.indexOf(prevTab), to = TABS.indexOf(tab);
@@ -221,18 +224,55 @@ function go(tab, opts = {}, push = true) {
     if (push === 'replace') history.replaceState({ tab, sub }, '');
     else if (push && (tab !== prevTab || sub !== prevSub)) history.pushState({ tab, sub }, '');
   } catch (e) { /* abaikan */ }
-  render();
+  renderChrome();
+  showSkeleton(tab, sub);
   let dir = null;
   if (from !== to) dir = to > from ? 'slide-r' : 'slide-l';
   else if (sub !== prevSub) dir = sub ? 'slide-r' : 'slide-l';
   if (dir && !reduceMotion()) {
-    view.classList.remove('slide-l', 'slide-r');
+    view.classList.remove('slide-l', 'slide-r', 'fade-in');
     void view.offsetWidth; // ulang animasi
     view.classList.add(dir);
   }
   window.scrollTo(0, 0);
 }
-function render() {
+function showSkeleton(tab, sub) {
+  clearTimeout(skelTimer);
+  view.innerHTML = skeletonHtml(tab, sub);
+  skelTimer = setTimeout(() => {
+    skelTimer = null;
+    render();
+    if (!reduceMotion()) {
+      view.classList.remove('slide-l', 'slide-r', 'fade-in');
+      void view.offsetWidth;
+      view.classList.add('fade-in');
+    }
+  }, reduceMotion() ? 0 : SKELETON_MS);
+}
+function skeletonHtml(tab, sub) {
+  const ln = (w, h = 14) => `<div class="skel" style="width:${w};height:${h}px"></div>`;
+  const card = (inner, cls = '') => `<div class="skel-card ${cls}">${inner}</div>`;
+  const nav = `<div class="skel-row">${ln('52px', 48)}${ln('45%', 18)}${ln('52px', 48)}</div>`;
+  const stat = card(ln('55%', 12) + ln('75%', 22));
+  let html = '';
+  if (tab === 'home') {
+    html = card(`<div class="skel-row">${ln('84px', 84)}<div class="skel-col">${ln('30%', 12)}${ln('90%')}${ln('70%')}</div></div>`)
+      + card(ln('40%', 12) + ln('65%', 44) + ln('55%'))
+      + `<div class="grid2">${stat}${stat}${stat}${stat}</div>`
+      + card(ln('35%', 18) + `<div class="grid2">${ln('100%', 64)}${ln('100%', 64)}${ln('100%', 64)}${ln('100%', 64)}</div>`);
+  } else if (tab === 'history') {
+    html = nav + `<div class="grid2">${stat}${stat}</div>` + ln('100%', 48)
+      + ln('45%', 14) + Array.from({ length: 5 }, () => ln('100%', 58)).join('');
+  } else if (tab === 'budget') {
+    html = nav + card(ln('35%', 18) + Array.from({ length: 5 }, () => `<div class="skel-col">${ln('60%')}${ln('100%', 16)}</div>`).join(''));
+  } else if (sub) {
+    html = `<div class="skel-row">${ln('48px', 48)}${ln('50%', 20)}</div>` + card(Array.from({ length: 4 }, () => ln('35%', 12) + ln('100%', 48)).join(''));
+  } else {
+    html = ln('30%', 22) + card(Array.from({ length: 4 }, () => `<div class="skel-row">${ln('40px', 40)}<div class="skel-col">${ln('55%')}${ln('80%', 12)}</div></div>`).join(''));
+  }
+  return `<div class="skeleton" role="status" aria-label="Memuat halaman">${html}</div>`;
+}
+function renderChrome() {
   document.querySelectorAll('.tabs button[data-tab]').forEach(b => {
     const on = b.dataset.tab === state.tab;
     b.classList.toggle('on', on);
@@ -241,6 +281,11 @@ function render() {
   moveIndicator();
   const p = periodOf(todayS());
   $('#periodLabel').textContent = `${dShort(maxS(p.start, S().anchorDate))} – ${dShort(p.end)}`;
+}
+function render() {
+  clearTimeout(skelTimer);
+  skelTimer = null;
+  renderChrome();
   ({ home: renderHome, history: renderHistory, budget: renderBudget, settings: renderSettings })[state.tab]();
 }
 
@@ -263,33 +308,31 @@ window.addEventListener('resize', () => { moveIndicator(); setNavHeight(); });
 /* ---------- Pop-up notifikasi (tengah layar) ---------- */
 
 const POP = {
-  ok: { title: 'Berhasil', mood: 'happy', icon: '<path d="M5 12.5l4.5 4.5L19 7.5"/>' },
-  err: { title: 'Gagal', mood: 'shocked', icon: '<path d="M7 7l10 10M17 7L7 17"/>' },
-  del: { title: 'Dihapus', mood: 'sad', icon: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>' },
-  info: { title: 'Info', mood: 'hello', icon: '<path d="M12 7.5v.5M12 11v6"/>' }
+  ok: { title: 'Berhasil', mood: 'happy' },
+  err: { title: 'Gagal', mood: 'shocked' },
+  del: { title: 'Dihapus', mood: 'hello' },
+  undo: { title: 'Dibatalkan', mood: 'happy' },
+  info: { title: 'Info', mood: 'hello' }
 };
 let popTimer, popHideTimer, popAfter = null;
-// type: 'ok' (berhasil), 'err' (gagal), 'del' (hapus), 'info'. action: { label, fn } mis. Batal. after: dijalankan saat ditutup.
+// type: 'ok' (berhasil), 'err' (gagal), 'del' (hapus), 'undo' (dikembalikan), 'info'.
+// action: { label, fn } mis. tombol Batal. after: dijalankan saat pop-up ditutup.
 function toast(msg, type = 'ok', action, after) {
   const el = $('#pop');
   const kind = POP[type] ? type : 'info';
-  const dur = action ? 5000 : kind === 'err' ? 4000 : kind === 'info' ? 2400 : 1700;
+  const dur = action ? 5000 : kind === 'err' ? 4000 : 2600;
   clearTimeout(popTimer);
   clearTimeout(popHideTimer);
   popAfter = after || null;
   el.innerHTML = `<div class="pop-backdrop" data-pop="close"></div>
     <div class="pop-card t-${kind}" role="${kind === 'err' ? 'alertdialog' : 'status'}" aria-live="polite" aria-labelledby="popTitle">
-      <div class="pop-char mood-${POP[kind].mood}" style="--dc:${MOODS[POP[kind].mood].color};--dc2:${MOODS[POP[kind].mood].dark}">
-        ${dompiSvg(POP[kind].mood)}
-        <span class="pop-badge"><svg viewBox="0 0 24 24" aria-hidden="true">${POP[kind].icon}</svg></span>
-      </div>
+      <div class="pop-scene">${popScene(kind)}</div>
       <h3 id="popTitle">${POP[kind].title}</h3>
       <p>${esc(msg)}</p>
       <div class="pop-actions">
         ${action ? `<button class="btn" data-pop="action">${esc(action.label)}</button>` : ''}
         <button class="btn ${kind === 'err' ? 'danger' : 'primary'}" data-pop="close">Oke</button>
       </div>
-      <i class="pop-timer" style="animation-duration:${dur}ms"></i>
     </div>`;
   el.hidden = false;
   el.classList.remove('hide', 'show');
@@ -303,11 +346,46 @@ function toast(msg, type = 'ok', action, after) {
   };
   popTimer = setTimeout(hideToast, dur);
 }
+
+// Adegan kecil Dompi untuk tiap jenis pop-up (viewBox 240x140).
+function popScene(kind) {
+  const m = POP[kind].mood;
+  const at = (mood, x, y, size) => `<svg class="dompi" x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 120 120" overflow="visible">${dompiInner(mood, { coin: false })}</svg>`;
+  const open = `<svg class="scene scene-${kind} mood-${m}" style="--dc:${MOODS[m].color};--dc2:${MOODS[m].dark}" viewBox="0 0 240 140" aria-hidden="true">`;
+  if (kind === 'del' || kind === 'undo') {
+    // Dompi membuang (atau mengambil kembali) kertas dari tong sampah.
+    return open + at(m, 4, 24, 108)
+      + '<g class="ball-x"><g class="ball-y"><g class="ball"><circle class="paper" cx="103" cy="70" r="8"/><path class="crease" d="M98 67 l5 3 l4 -4 M99 74 l5 -3"/></g></g></g>'
+      + '<g class="bin"><path class="bin-body" d="M168 67 H218 L212 124 H174 Z"/><path class="crease" d="M184 77 L185 115 M193 77 V115 M202 77 L201 115"/>'
+      + '<g class="lid"><rect class="bin-lid" x="163" y="57" width="60" height="9" rx="3"/><rect class="bin-lid" x="186" y="51" width="14" height="7" rx="2"/></g></g>'
+      + '</svg>';
+  }
+  if (kind === 'ok') {
+    // Koin jatuh masuk ke Dompi, lalu bintang berkilau.
+    const star = (x, y, k) => `<g transform="translate(${x} ${y})"><path class="spark s${k}" d="M0 -9 L2.5 -2.5 L9 0 L2.5 2.5 L0 9 L-2.5 2.5 L-9 0 L-2.5 -2.5 Z"/></g>`;
+    return open + star(52, 46, 1) + star(190, 40, 2) + star(62, 112, 3) + star(182, 106, 4)
+      + at(m, 65, 22, 110)
+      + '<g class="coin-drop"><circle class="coin" cx="120" cy="30" r="12"/><text x="120" y="34.5" text-anchor="middle">Rp</text></g>'
+      + '</svg>';
+  }
+  if (kind === 'err') {
+    // Dompi kaget menggeleng, tanda silang muncul.
+    return open + at(m, 60, 24, 110)
+      + '<g transform="translate(184 36)"><g class="xb"><circle class="xb-c" r="17"/><path class="xb-x" d="M-6.5 -6.5 L6.5 6.5 M6.5 -6.5 L-6.5 6.5"/></g></g>'
+      + '<g transform="translate(46 40)"><g class="xb xb2"><path class="xb-q" d="M0 -10 V3 M0 9 V10"/></g></g>'
+      + '</svg>';
+  }
+  // info: Dompi melambai dengan balon bertanda i.
+  return open + at(m, 36, 24, 110)
+    + '<g class="ib"><path class="ib-tail" d="M168 54 L156 70 L180 58 Z"/><rect class="ib-r" x="158" y="16" width="64" height="44" rx="12"/>'
+    + '<circle class="ib-i" cx="190" cy="28" r="3.6"/><rect class="ib-i" x="187" y="35" width="6" height="17" rx="2"/></g>'
+    + '</svg>';
+}
 function hideToast() {
   const el = $('#pop');
   clearTimeout(popTimer);
   if (el.hidden || el.classList.contains('hide')) return;
-  el.classList.remove('show');
+  // 'show' dibiarkan supaya adegan Dompi tetap di posisi akhirnya selama pop-up memudar.
   el.classList.add('hide');
   const after = popAfter;
   popAfter = null;
@@ -500,7 +578,7 @@ function moodOf(c) {
   if (!S().configured) return 'hello';
   return { 'AMAN': 'happy', 'KETAT': 'worried', 'LEWAT JATAH': 'shocked', 'BELUM GAJIAN': 'sleepy' }[c.status.t] || 'sad';
 }
-function dompiSvg(m) {
+function dompiInner(m, opts = {}) {
   const eyesOpen = '<ellipse class="d-eye" cx="47" cy="70" rx="4.5" ry="6"/><ellipse class="d-eye" cx="73" cy="70" rx="4.5" ry="6"/>';
   const brows = '<path class="d-line" d="M40 61 L52 57 M80 61 L68 57"/>';
   const eyes = {
@@ -519,16 +597,15 @@ function dompiSvg(m) {
     sad: '<path class="d-line" d="M50 90 Q60 80 70 90"/>',
     sleepy: '<path class="d-line" d="M55 86 Q60 89 65 86"/>'
   }[m];
-  const coin = (m === 'happy' || m === 'hello')
-    ? '<g class="d-coin"><circle class="d-coin-c" cx="60" cy="28" r="13"/><text x="60" y="32.5" text-anchor="middle">Rp</text></g>' : '';
+  const coin = opts.coin !== false && (m === 'happy' || m === 'hello')
+    ? '<g class="d-coin"><circle class="d-coin-c" cx="60" cy="22" r="13"/><text x="60" y="26.5" text-anchor="middle">Rp</text></g>' : '';
   const extra = {
     worried: '<path class="d-sweat" d="M100 40 Q106 50 100 54 Q94 50 100 40 Z"/>',
     shocked: '<path class="d-sweat" d="M100 40 Q106 50 100 54 Q94 50 100 40 Z"/>',
     sad: '<path class="d-tear" d="M47 78 Q51 85 47 88 Q43 85 47 78 Z"/>',
     sleepy: '<text class="d-z" x="98" y="36">z</text><text class="d-z d-z2" x="106" y="24">Z</text>'
   }[m] || '';
-  return `<svg class="dompi" viewBox="0 0 120 120" aria-hidden="true">
-    <ellipse class="d-shadow" cx="60" cy="112" rx="30" ry="5"/>
+  return `<ellipse class="d-shadow" cx="60" cy="112" rx="30" ry="5"/>
     <g class="d-body">
       ${coin}
       <path class="d-limb" d="M46 100 v8 M74 100 v8"/>
@@ -539,8 +616,10 @@ function dompiSvg(m) {
       <rect class="d-clasp" x="90" y="48" width="18" height="14" rx="4"/>
       <circle class="d-cheek" cx="36" cy="81" r="5"/><circle class="d-cheek" cx="84" cy="81" r="5"/>
       ${eyes}${mouth}${extra}
-    </g>
-  </svg>`;
+    </g>`;
+}
+function dompiSvg(m) {
+  return `<svg class="dompi" viewBox="0 0 120 120" aria-hidden="true">${dompiInner(m)}</svg>`;
 }
 function mascotHtml(c) {
   const m = moodOf(c), tips = MOODS[m].tips(c);
@@ -781,7 +860,7 @@ async function deleteTx(id) {
     db.txs.push(t); save();
     if (photo) { try { await idb.put(id, photo); } catch (e) { /* abaikan */ } }
     render();
-    toast('Catatan dikembalikan', 'ok');
+    toast('Catatan dikembalikan', 'undo');
   } });
 }
 
@@ -996,11 +1075,13 @@ function renderHistory() {
   const txs = txIn(p.start, p.end).sort(byNewest);
   const masuk = sum(txs.filter(t => t.type === 'masuk'), t => t.amount);
   const keluar = sum(txs.filter(t => t.type === 'keluar'), t => t.amount);
+  state.histPeriod = p;
   const groups = {};
   for (const t of txs) (groups[t.date] = groups[t.date] || []).push(t);
   view.innerHTML = `
     ${periodNav('histOff', p)}
     <div class="grid2">${stat('Masuk', rp(masuk))}${stat('Keluar', rp(keluar))}</div>
+    <button class="btn block" data-act="pdfHist">Ekspor PDF periode ini</button>
     ${txs.length ? Object.entries(groups).map(([d, list]) => `
       <section>
         <h3 class="day"><span>${dLong(d)}</span><span>${rp(sum(list.filter(t => t.type === 'keluar'), t => t.amount))}</span></h3>
@@ -1107,7 +1188,7 @@ const SETTINGS_MENU = [
     icon: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M15 14.5h3"/>' },
   { id: 'tombol', title: 'Tombol catat cepat', desc: 'Ubah tombol sekali ketuk di Beranda', color: 'var(--orange)',
     icon: '<path d="M13 3L4 14h7l-1 7 9-11h-7z"/>' },
-  { id: 'data', title: 'Data & backup', desc: 'Ekspor Excel, backup, pulihkan, hapus data', color: 'var(--blue)',
+  { id: 'data', title: 'Data & backup', desc: 'Ekspor PDF & Excel, backup, pulihkan, hapus data', color: 'var(--blue)',
     icon: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>' },
   { id: 'pasang', title: 'Pasang di HP', desc: 'Cara memasang aplikasi di layar utama', color: 'var(--pink)',
     icon: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>' }
@@ -1162,6 +1243,7 @@ function renderSettings() {
     <section class="card">
       <p class="hint" style="margin:0 0 12px">Data hanya tersimpan di HP ini. Backup seminggu sekali supaya aman kalau HP rusak atau data browser terhapus.</p>
       <div class="stack">
+        <button class="btn primary" data-act="pdf">Ekspor ke PDF (periode ini)</button>
         <button class="btn" data-act="csv">Ekspor ke Excel (CSV)</button>
         <button class="btn" data-act="backup">Backup tanpa foto</button>
         <button class="btn" data-act="backupFoto">Backup + foto struk</button>
@@ -1205,11 +1287,166 @@ function download(name, content, type) {
 }
 const blobToDataURL = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
 
+/* ---------- Laporan PDF dengan kop dan Dompi ---------- */
+
+const fmtFull = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+const dFull = s => fmtFull.format(pd(s));
+const rpPdf = n => (n < 0 ? '-Rp' : 'Rp') + fmtNum(Math.abs(n));
+function loadScript(src) {
+  return new Promise((res, rej) => {
+    const sc = document.createElement('script');
+    sc.src = src;
+    sc.onload = res;
+    sc.onerror = () => { sc.remove(); rej(new Error('gagal memuat ' + src)); };
+    document.head.appendChild(sc);
+  });
+}
+let pdfLoading = null;
+function loadPdfLib() {
+  if (window.jspdf && window.jspdf.jsPDF && window.jspdf.jsPDF.API.autoTable) return Promise.resolve();
+  if (!pdfLoading) {
+    pdfLoading = loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js')
+      .then(() => loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js'))
+      .catch(e => { pdfLoading = null; throw e; });
+  }
+  return pdfLoading;
+}
+async function imgData(url) { return blobToDataURL(await (await fetch(url)).blob()); }
+
+async function buildPdf(p) {
+  await loadPdfLib();
+  const today = todayS();
+  const ref = today < p.start ? p.start : today > p.end ? p.end : today;
+  const plan = compute(ref, p).plan;
+  const txs = txIn(p.start, p.end).sort((a, b) => a.date.localeCompare(b.date) || (a.created || 0) - (b.created || 0));
+  const masuk = sum(txs.filter(t => t.type === 'masuk'), t => t.amount);
+  const keluar = sum(txs.filter(t => t.type === 'keluar'), t => t.amount);
+  const planTotal = sum(plan, x => x.amount);
+  const over = planTotal > 0 && keluar > planTotal;
+  const [happy, sad] = await Promise.all([
+    imgData('icons/dompi-happy.png').catch(() => null),
+    imgData('icons/dompi-sad.png').catch(() => null)
+  ]);
+
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const W = 210, H = 297, M = 15, INK = [17, 17, 17];
+
+  // Kop
+  doc.setFillColor(255, 210, 63);
+  doc.rect(0, 0, W, 7, 'F');
+  if (happy) doc.addImage(happy, 'PNG', M - 2, 10, 30, 30);
+  doc.setTextColor(...INK);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(24); doc.text('DOMPI', M + 31, 22);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(11.5); doc.text('Laporan Keuangan Pribadi', M + 31, 29);
+  doc.setFontSize(8.5); doc.setTextColor(80); doc.text('Catatan jatah harian, anggaran gajian, dan struk belanja', M + 31, 34);
+  doc.setTextColor(...INK); doc.setFontSize(9);
+  doc.setFont('helvetica', 'bold'); doc.text('PERIODE', W - M, 19, { align: 'right' });
+  doc.setFont('helvetica', 'normal');
+  doc.text(`${dFull(p.start)} - ${dFull(p.end)}`, W - M, 24.5, { align: 'right' });
+  doc.text(`Dicetak ${dFull(today)}`, W - M, 30, { align: 'right' });
+  doc.setDrawColor(...INK);
+  doc.setLineWidth(1.2); doc.line(M, 42, W - M, 42);
+  doc.setLineWidth(0.35); doc.line(M, 43.8, W - M, 43.8);
+
+  // Ringkasan: tiga kotak bergaya neobrutal
+  let y = 52;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text('Ringkasan', M, y);
+  y += 4;
+  const boxes = [['Pemasukan', masuk, [123, 228, 149]], ['Pengeluaran', keluar, [255, 122, 162]], ['Selisih', masuk - keluar, [255, 210, 63]]];
+  const bw = (W - 2 * M - 12) / 3;
+  boxes.forEach(([label, val, col], i) => {
+    const x = M + i * (bw + 6);
+    doc.setFillColor(...INK); doc.rect(x + 1.5, y + 1.5, bw, 20, 'F');
+    doc.setFillColor(...col); doc.setLineWidth(0.6); doc.rect(x, y, bw, 20, 'FD');
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.text(label.toUpperCase(), x + 4, y + 7);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text(rpPdf(val), x + 4, y + 15.5);
+  });
+  y += 30;
+
+  // Pesan dari Dompi
+  const msg = !planTotal ? 'Terus catat pengeluaranmu setiap hari, ya!'
+    : over ? `Pengeluaran periode ini ${rpPdf(keluar - planTotal)} di atas rencana. Periode berikutnya kita rem jajan, ya!`
+    : `Kerja bagus! Pengeluaran masih ${rpPdf(planTotal - keluar)} di bawah rencana. Sisanya bisa ditabung.`;
+  const pic = over ? sad : happy;
+  if (pic) doc.addImage(pic, 'PNG', M - 1, y - 3, 22, 22);
+  const bx = M + 26, bwid = W - M - bx;
+  const lines = doc.splitTextToSize(msg, bwid - 10);
+  const bh = Math.max(17, lines.length * 5 + 10);
+  doc.setFillColor(255, 244, 214); doc.setLineWidth(0.5);
+  doc.triangle(bx + 0.4, y + 5, bx - 4.5, y + 9, bx + 0.4, y + 12, 'FD');
+  doc.roundedRect(bx, y, bwid, bh, 3, 3, 'FD');
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.text('DOMPI', bx + 5, y + 6);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.text(lines, bx + 5, y + 11.5);
+  y += Math.max(bh, 20) + 9;
+
+  const tableStyle = {
+    theme: 'grid',
+    styles: { font: 'helvetica', fontSize: 9, textColor: INK, lineColor: INK, lineWidth: 0.3, cellPadding: 2.2 },
+    headStyles: { fillColor: [255, 210, 63], textColor: INK, fontStyle: 'bold' },
+    footStyles: { fillColor: INK, textColor: [255, 210, 63], fontStyle: 'bold' },
+    alternateRowStyles: { fillColor: [255, 250, 236] },
+    margin: { left: M, right: M, bottom: 20 }
+  };
+
+  // Tabel per kategori
+  const spent = {};
+  txs.filter(t => t.type === 'keluar').forEach(t => { spent[t.cat] = (spent[t.cat] || 0) + t.amount; });
+  const planMap = Object.fromEntries(plan.map(x => [x.cat, x.amount]));
+  const cats = [...new Set([...plan.map(x => x.cat), ...Object.keys(spent)])];
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text('Per kategori', M, y);
+  doc.autoTable({
+    ...tableStyle, startY: y + 3,
+    head: [['Kategori', 'Rencana', 'Terpakai', 'Sisa']],
+    body: cats.map(k => { const pl = planMap[k] || 0, u = spent[k] || 0; return [k, rpPdf(pl), rpPdf(u), rpPdf(pl - u)]; }),
+    foot: [['Total', rpPdf(planTotal), rpPdf(keluar), rpPdf(planTotal - keluar)]],
+    columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } },
+    didParseCell: d => { if (d.section === 'body' && d.column.index === 3 && String(d.cell.raw).startsWith('-')) d.cell.styles.textColor = [200, 40, 30]; }
+  });
+  y = doc.lastAutoTable.finalY + 11;
+
+  // Daftar transaksi
+  if (y > H - 45) { doc.addPage(); y = 20; }
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text('Daftar transaksi', M, y);
+  doc.autoTable({
+    ...tableStyle, startY: y + 3,
+    head: [['Tanggal', 'Jenis', 'Kategori', 'Keterangan', 'Nominal']],
+    body: txs.length
+      ? txs.map(t => [`${dShort(t.date)} ${t.date.slice(0, 4)}`, t.type === 'masuk' ? 'Masuk' : 'Keluar', t.cat, t.note || '-', (t.type === 'masuk' ? '+' : '-') + rpPdf(t.amount)])
+      : [[{ content: 'Belum ada catatan di periode ini.', colSpan: 5, styles: { halign: 'center' } }]],
+    columnStyles: { 0: { cellWidth: 25 }, 1: { cellWidth: 18 }, 4: { halign: 'right', cellWidth: 30 } },
+    didParseCell: d => { if (d.section === 'body' && d.column.index === 4 && String(d.cell.raw).startsWith('+')) d.cell.styles.textColor = [11, 107, 44]; }
+  });
+
+  // Kaki halaman
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++) {
+    doc.setPage(i);
+    doc.setDrawColor(...INK); doc.setLineWidth(0.3); doc.line(M, H - 14, W - M, H - 14);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(90);
+    doc.text('Dibuat dengan Dompi - catatan keuangan pribadi', M, H - 9);
+    doc.text(`Halaman ${i} dari ${n}`, W - M, H - 9, { align: 'right' });
+    doc.setTextColor(...INK);
+  }
+  return doc;
+}
+async function exportPdf(p) {
+  toast('Menyiapkan laporan PDF...', 'info');
+  let doc;
+  try { doc = await buildPdf(p); }
+  catch (e) {
+    toast(navigator.onLine ? 'PDF gagal dibuat. Coba lagi.' : 'Pembuat PDF perlu internet sekali untuk diunduh. Coba lagi saat online.', 'err');
+    return;
+  }
+  doc.save(`Dompi-laporan-${p.start}-sd-${p.end}.pdf`);
+  toast('Laporan PDF tersimpan di folder Unduhan.', 'ok');
+}
+
 function exportCsv() {
   const q = v => `"${String(v).replace(/"/g, '""')}"`;
   const rows = [['Tanggal', 'Jenis', 'Kategori', 'Keterangan', 'Nominal']]
     .concat([...db.txs].sort((a, b) => a.date.localeCompare(b.date)).map(t => [t.date, t.type === 'masuk' ? 'Masuk' : 'Keluar', t.cat, t.note || '', t.amount]));
-  download(`jatah-${todayS()}.csv`, '﻿' + rows.map(r => r.map(q).join(';')).join('\r\n'), 'text/csv;charset=utf-8');
+  download(`dompi-${todayS()}.csv`, '﻿' + rows.map(r => r.map(q).join(';')).join('\r\n'), 'text/csv;charset=utf-8');
 }
 async function backup(withPhotos) {
   const out = { app: 'jatah', version: 1, exported: new Date().toISOString(), settings: db.settings, txs: db.txs };
@@ -1220,13 +1457,13 @@ async function backup(withPhotos) {
       for (const [k, v] of Object.entries(all)) out.photos[k] = await blobToDataURL(v);
     } catch (e) { toast('Foto gagal dibaca, backup tanpa foto', 'err'); }
   }
-  download(`jatah-backup-${todayS()}.json`, JSON.stringify(out), 'application/json');
+  download(`dompi-backup-${todayS()}.json`, JSON.stringify(out), 'application/json');
 }
 async function restore(file) {
   if (!file) return;
   let d;
   try { d = JSON.parse(await file.text()); } catch (e) { toast('File backup tidak bisa dibaca', 'err'); return; }
-  if (!d || d.app !== 'jatah' || !Array.isArray(d.txs) || !d.settings) { toast('Ini bukan file backup Jatah', 'err'); return; }
+  if (!d || d.app !== 'jatah' || !Array.isArray(d.txs) || !d.settings) { toast('Ini bukan file backup Dompi', 'err'); return; }
   if (!confirm(`Pulihkan ${d.txs.length} catatan dari backup? Data di HP ini akan diganti.`)) return;
   db = { settings: Object.assign(freshSettings(), d.settings), txs: d.txs };
   save();
@@ -1312,6 +1549,8 @@ const ACT = {
   goSettings: () => go('settings', { sub: 'keuangan' }),
   sub: b => go('settings', { sub: b.dataset.v }),
   back: () => history.back(),
+  pdf: () => exportPdf(periodOf(todayS())),
+  pdfHist: () => exportPdf(state.histPeriod || periodOf(todayS())),
   csv: () => exportCsv(),
   backup: () => backup(false),
   backupFoto: () => backup(true),
@@ -1402,7 +1641,8 @@ document.addEventListener('gesturestart', e => e.preventDefault());
 document.addEventListener('touchmove', e => { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
 
 setNavHeight();
-render();
+renderChrome();
+showSkeleton(state.tab, null);
 applySetupFromHash();
 restoreDraft();
 requestAnimationFrame(() => requestAnimationFrame(() => { const i = $('.tab-ind'); if (i) i.classList.add('ready'); }));
