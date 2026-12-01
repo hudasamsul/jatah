@@ -1329,13 +1329,13 @@ async function buildPdf(p) {
   ]);
 
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
   const W = 210, H = 297, M = 15, INK = [17, 17, 17];
 
   // Kop
   doc.setFillColor(255, 210, 63);
   doc.rect(0, 0, W, 7, 'F');
-  if (happy) doc.addImage(happy, 'PNG', M - 2, 10, 30, 30);
+  if (happy) doc.addImage(happy, 'PNG', M - 2, 10, 30, 30, 'dompi-senang', 'FAST');
   doc.setTextColor(...INK);
   doc.setFont('helvetica', 'bold'); doc.setFontSize(24); doc.text('DOMPI', M + 31, 22);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(11.5); doc.text('Laporan Keuangan Pribadi', M + 31, 29);
@@ -1369,7 +1369,7 @@ async function buildPdf(p) {
     : over ? `Pengeluaran periode ini ${rpPdf(keluar - planTotal)} di atas rencana. Periode berikutnya kita rem jajan, ya!`
     : `Kerja bagus! Pengeluaran masih ${rpPdf(planTotal - keluar)} di bawah rencana. Sisanya bisa ditabung.`;
   const pic = over ? sad : happy;
-  if (pic) doc.addImage(pic, 'PNG', M - 1, y - 3, 22, 22);
+  if (pic) doc.addImage(pic, 'PNG', M - 1, y - 3, 22, 22, over ? 'dompi-sedih' : 'dompi-senang', 'FAST');
   const bx = M + 26, bwid = W - M - bx;
   const lines = doc.splitTextToSize(msg, bwid - 10);
   const bh = Math.max(17, lines.length * 5 + 10);
@@ -1401,7 +1401,10 @@ async function buildPdf(p) {
     body: cats.map(k => { const pl = planMap[k] || 0, u = spent[k] || 0; return [k, rpPdf(pl), rpPdf(u), rpPdf(pl - u)]; }),
     foot: [['Total', rpPdf(planTotal), rpPdf(keluar), rpPdf(planTotal - keluar)]],
     columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } },
-    didParseCell: d => { if (d.section === 'body' && d.column.index === 3 && String(d.cell.raw).startsWith('-')) d.cell.styles.textColor = [200, 40, 30]; }
+    didParseCell: d => {
+      if (d.column.index >= 1) d.cell.styles.halign = 'right';
+      if (d.section === 'body' && d.column.index === 3 && String(d.cell.raw).startsWith('-')) d.cell.styles.textColor = [200, 40, 30];
+    }
   });
   y = doc.lastAutoTable.finalY + 11;
 
@@ -1415,7 +1418,10 @@ async function buildPdf(p) {
       ? txs.map(t => [`${dShort(t.date)} ${t.date.slice(0, 4)}`, t.type === 'masuk' ? 'Masuk' : 'Keluar', t.cat, t.note || '-', (t.type === 'masuk' ? '+' : '-') + rpPdf(t.amount)])
       : [[{ content: 'Belum ada catatan di periode ini.', colSpan: 5, styles: { halign: 'center' } }]],
     columnStyles: { 0: { cellWidth: 25 }, 1: { cellWidth: 18 }, 4: { halign: 'right', cellWidth: 30 } },
-    didParseCell: d => { if (d.section === 'body' && d.column.index === 4 && String(d.cell.raw).startsWith('+')) d.cell.styles.textColor = [11, 107, 44]; }
+    didParseCell: d => {
+      if (d.column.index === 4) d.cell.styles.halign = 'right';
+      if (d.section === 'body' && d.column.index === 4 && String(d.cell.raw).startsWith('+')) d.cell.styles.textColor = [11, 107, 44];
+    }
   });
 
   // Kaki halaman
