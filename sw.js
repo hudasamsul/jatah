@@ -1,15 +1,22 @@
 // Naikkan versi setiap kali file aplikasi diubah supaya HP mengambil versi baru.
-const VERSION = 'jatah-v6';
+const VERSION = 'jatah-v7';
+// Font dan pembaca struk disimpan terpisah supaya tidak diunduh ulang setiap ada versi baru.
+const CDN_CACHE = 'jatah-cdn';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' melewati cache HTTP browser, jadi yang tersimpan pasti file terbaru.
+  e.waitUntil(
+    caches.open(VERSION)
+      .then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== CDN_CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -20,9 +27,9 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url);
 
   if (url.origin === location.origin) {
-    // File aplikasi: pakai internet kalau ada (supaya cepat dapat versi baru), simpanan kalau offline.
+    // File aplikasi: selalu cek versi terbaru ke server kalau ada internet, pakai simpanan kalau offline.
     e.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-cache' })
         .then(res => { if (res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(req, copy)); } return res; })
         .catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match('index.html')))
     );
@@ -33,7 +40,7 @@ self.addEventListener('fetch', e => {
   if (/fonts\.(googleapis|gstatic)\.com|cdn\.jsdelivr\.net/.test(url.host)) {
     e.respondWith(
       caches.match(req).then(hit => hit || fetch(req).then(res => {
-        if (res.ok || res.type === 'opaque') { const copy = res.clone(); caches.open(VERSION + '-cdn').then(c => c.put(req, copy)); }
+        if (res.ok || res.type === 'opaque') { const copy = res.clone(); caches.open(CDN_CACHE).then(c => c.put(req, copy)); }
         return res;
       }))
     );
