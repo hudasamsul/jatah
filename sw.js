@@ -1,8 +1,8 @@
 // Naikkan versi setiap kali file aplikasi diubah supaya HP mengambil versi baru.
-const VERSION = 'jatah-v11';
+const VERSION = 'jatah-v12';
 // Font dan pembaca struk disimpan terpisah supaya tidak diunduh ulang setiap ada versi baru.
 const CDN_CACHE = 'jatah-cdn';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/dompi-happy.png', 'icons/dompi-sad.png'];
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/dompi-favicon-48.png', 'icons/dompi-icon-192.png', 'icons/dompi-icon-512.png', 'icons/dompi-apple-180.png', 'icons/dompi-happy.png', 'icons/dompi-sad.png'];
 
 self.addEventListener('install', e => {
   // cache: 'reload' melewati cache HTTP browser, jadi yang tersimpan pasti file terbaru.
