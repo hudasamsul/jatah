@@ -14,8 +14,18 @@
     <title>Dompi</title>
     <meta name="apple-mobile-web-app-title" content="Dompi" />
     <link rel="manifest" href="manifest.webmanifest" />
-    <link rel="icon" type="image/png" href="icons/dompi-favicon-48.png" sizes="48x48" />
-    <link rel="icon" type="image/png" href="icons/dompi-icon-192.png" sizes="192x192" />
+    <link
+      rel="icon"
+      type="image/png"
+      href="icons/dompi-favicon-48.png"
+      sizes="48x48"
+    />
+    <link
+      rel="icon"
+      type="image/png"
+      href="icons/dompi-icon-192.png"
+      sizes="192x192"
+    />
     <link rel="apple-touch-icon" href="icons/dompi-apple-180.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -28,7 +38,7 @@
   <body>
     <header class="top">
       <div class="brand">DOMPI</div>
-      <div id="periodLabel" class="period-tag"></div>
+      <button id="periodLabel" class="period-tag" type="button" aria-label="Buka kalender periode gajian"></button>
     </header>
 
     <main id="view" aria-live="polite"></main>
@@ -97,10 +107,16 @@
     <div id="cam" class="cam" hidden>
       <video id="camVideo" playsinline muted></video>
       <div class="cam-frame" aria-hidden="true"></div>
-      <p class="cam-tip">Posisikan struk di dalam kotak. Pastikan terang dan tidak buram.</p>
+      <p class="cam-tip">
+        Posisikan struk di dalam kotak. Pastikan terang dan tidak buram.
+      </p>
       <div class="cam-bar">
         <button class="btn" data-cam="cancel">Batal</button>
-        <button class="cam-shot" data-cam="shot" aria-label="Ambil foto struk"></button>
+        <button
+          class="cam-shot"
+          data-cam="shot"
+          aria-label="Ambil foto struk"
+        ></button>
         <button class="btn" data-cam="gallery">Galeri</button>
       </div>
     </div>

@@ -280,7 +280,7 @@ function renderChrome() {
   });
   moveIndicator();
   const p = periodOf(todayS());
-  $('#periodLabel').textContent = `${dShort(maxS(p.start, S().anchorDate))} – ${dShort(p.end)}`;
+  $('#periodLabel').innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>${dShort(maxS(p.start, S().anchorDate))} – ${dShort(p.end)}`;
 }
 function render() {
   clearTimeout(skelTimer);
@@ -397,12 +397,16 @@ const popOpen = () => !$('#pop').hidden;
 
 function openForm(id, preset) {
   initForm(id, preset);
+  sheetMode = 'form';
   renderAdd();
+  showSheet();
+}
+function showSheet() {
+  setAddButton(sheetMode === 'form');
   if (sheetOpen) return;
   sheetOpen = true;
   sheet.hidden = false;
   setNavHeight();
-  setAddButton(true);
   document.body.classList.add('no-scroll');
   try { history.pushState({ sheet: 1 }, ''); } catch (e) { /* abaikan */ }
   void sheet.offsetWidth;
@@ -1504,6 +1508,144 @@ async function restore(file) {
   toast('Backup dipulihkan');
 }
 
+/* ================= Kalender & hari libur ================= */
+
+// Libur nasional (l) dan cuti bersama (c) menurut SKB 3 Menteri 2026 dan 2027.
+// Tanggal Idulfitri/Iduladha bisa digeser pemerintah. Tambahkan tahun 2028 begitu SKB-nya terbit.
+const LIBUR = {
+  '2026-01-01': ['l', 'Tahun Baru 2026 Masehi'],
+  '2026-01-16': ['l', 'Isra Mikraj Nabi Muhammad saw.'],
+  '2026-02-16': ['c', 'Tahun Baru Imlek 2577 Kongzili'],
+  '2026-02-17': ['l', 'Tahun Baru Imlek 2577 Kongzili'],
+  '2026-03-18': ['c', 'Hari Suci Nyepi'],
+  '2026-03-19': ['l', 'Hari Suci Nyepi (Tahun Baru Saka 1948)'],
+  '2026-03-20': ['c', 'Idulfitri 1447 H'],
+  '2026-03-21': ['l', 'Idulfitri 1447 H'],
+  '2026-03-22': ['l', 'Idulfitri 1447 H'],
+  '2026-03-23': ['c', 'Idulfitri 1447 H'],
+  '2026-03-24': ['c', 'Idulfitri 1447 H'],
+  '2026-04-03': ['l', 'Wafat Yesus Kristus'],
+  '2026-04-05': ['l', 'Kebangkitan Yesus Kristus (Paskah)'],
+  '2026-05-01': ['l', 'Hari Buruh Internasional'],
+  '2026-05-14': ['l', 'Kenaikan Yesus Kristus'],
+  '2026-05-15': ['c', 'Kenaikan Yesus Kristus'],
+  '2026-05-27': ['l', 'Iduladha 1447 H'],
+  '2026-05-28': ['c', 'Iduladha 1447 H'],
+  '2026-05-31': ['l', 'Hari Raya Waisak 2570 BE'],
+  '2026-06-01': ['l', 'Hari Lahir Pancasila'],
+  '2026-06-16': ['l', 'Tahun Baru Islam 1448 H'],
+  '2026-08-17': ['l', 'Proklamasi Kemerdekaan'],
+  '2026-08-25': ['l', 'Maulid Nabi Muhammad saw.'],
+  '2026-12-24': ['c', 'Natal'],
+  '2026-12-25': ['l', 'Natal (Kelahiran Yesus Kristus)'],
+  '2027-01-01': ['l', 'Tahun Baru 2027 Masehi'],
+  '2027-01-05': ['l', 'Isra Mikraj Nabi Muhammad saw.'],
+  '2027-02-05': ['c', 'Tahun Baru Imlek 2578 Kongzili'],
+  '2027-02-06': ['l', 'Tahun Baru Imlek 2578 Kongzili'],
+  '2027-03-08': ['l', 'Hari Suci Nyepi (Tahun Baru Saka 1949)'],
+  '2027-03-09': ['c', 'Idulfitri 1448 H'],
+  '2027-03-10': ['l', 'Idulfitri 1448 H'],
+  '2027-03-11': ['l', 'Idulfitri 1448 H'],
+  '2027-03-12': ['c', 'Idulfitri 1448 H'],
+  '2027-03-15': ['c', 'Idulfitri 1448 H'],
+  '2027-03-25': ['c', 'Wafat Yesus Kristus'],
+  '2027-03-26': ['l', 'Wafat Yesus Kristus'],
+  '2027-03-28': ['l', 'Kebangkitan Yesus Kristus (Paskah)'],
+  '2027-05-01': ['l', 'Hari Buruh Internasional'],
+  '2027-05-06': ['l', 'Kenaikan Yesus Kristus'],
+  '2027-05-17': ['l', 'Iduladha 1448 H'],
+  '2027-05-18': ['c', 'Iduladha 1448 H'],
+  '2027-05-19': ['c', 'Hari Raya Waisak'],
+  '2027-05-20': ['l', 'Hari Raya Waisak 2571 BE'],
+  '2027-06-01': ['l', 'Hari Lahir Pancasila'],
+  '2027-06-06': ['l', 'Tahun Baru Islam 1449 H'],
+  '2027-08-15': ['l', 'Maulid Nabi Muhammad saw.'],
+  '2027-08-17': ['l', 'Proklamasi Kemerdekaan'],
+  '2027-12-24': ['c', 'Natal'],
+  '2027-12-25': ['l', 'Natal (Kelahiran Yesus Kristus)'],
+  '2027-12-26': ['l', 'Isra Mikraj Nabi Muhammad saw.']
+};
+const HARI = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+const fmtMonth = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' });
+const isWeekend = s => { const w = pd(s).getDay(); return w === 0 || w === 6; };
+// Hari kerja = Senin-Jumat selain libur nasional. Cuti bersama tetap dihitung masuk (swasta).
+const isWorkday = s => !isWeekend(s) && !(LIBUR[s] && LIBUR[s][0] === 'l');
+function workdays(a, b) { let n = 0; for (let d = a; d <= b; d = addDays(d, 1)) if (isWorkday(d)) n++; return n; }
+
+let sheetMode = 'form';
+const cal = { month: '', sel: '' };
+
+function openCalendar() {
+  const t = todayS();
+  cal.month = t.slice(0, 7); cal.sel = t;
+  sheetMode = 'cal';
+  renderCalendar();
+  showSheet();
+}
+
+function renderCalendar() {
+  $('#sheetTitle').textContent = 'Kalender';
+  const t = todayS(), p = periodOf(t);
+  const [y, m] = cal.month.split('-').map(Number);
+  const first = `${cal.month}-01`, last = ds(new Date(y, m, 0));
+  const lead = (pd(first).getDay() + 6) % 7;
+  const has = {};
+  for (const x of db.txs) if (x.date >= first && x.date <= last) has[x.date] = 1;
+  let cells = '';
+  for (let i = 0; i < lead; i++) cells += '<span class="cal-d empty"></span>';
+  for (let d = first; d <= last; d = addDays(d, 1)) {
+    const h = LIBUR[d], pay = periodOf(d).start === d;
+    const cls = ['cal-d',
+      h ? (h[0] === 'l' ? 'libur' : 'cuti') : '', !h && pd(d).getDay() === 0 ? 'minggu' : '',
+      pay ? 'gajian' : '', d === t ? 'today' : '', d === cal.sel ? 'sel' : '',
+      d >= p.start && d <= p.end ? 'in' : ''].filter(Boolean).join(' ');
+    const lbl = [dLong(d), h ? (h[0] === 'l' ? 'libur nasional ' : 'cuti bersama ') + h[1] : '', pay ? 'hari gajian' : ''].filter(Boolean).join(', ');
+    cells += `<button class="${cls}" data-act="calSel" data-v="${d}" aria-label="${esc(lbl)}" ${d === cal.sel ? 'aria-pressed="true"' : ''}>
+      <b>${Number(d.slice(8))}</b>${pay ? '<i class="cal-pay">GAJI</i>' : has[d] ? '<i class="cal-dot"></i>' : ''}</button>`;
+  }
+
+  // Detail tanggal yang dipilih
+  const s = cal.sel, h = LIBUR[s];
+  const txs = db.txs.filter(x => x.date === s).sort(byNewest);
+  const out = sum(txs.filter(x => x.type === 'keluar'), x => x.amount);
+  const tags = [
+    h ? `<span class="badge ${h[0] === 'l' ? 'bad' : 'warn'}">${h[0] === 'l' ? 'LIBUR NASIONAL' : 'CUTI BERSAMA'}</span> ${esc(h[1])}` : '',
+    periodOf(s).start === s ? '<span class="badge ok">GAJIAN</span> Hari gajian' : '',
+    !h && isWeekend(s) ? '<span class="badge">AKHIR PEKAN</span>' : ''
+  ].filter(Boolean).map(x => `<p class="cal-tag">${x}</p>`).join('');
+
+  // Libur di bulan yang ditampilkan
+  const list = Object.keys(LIBUR).filter(d => d >= first && d <= last).sort();
+  const kerja = workdays(maxS(t, p.start), p.end);
+  const libKerja = Object.keys(LIBUR).filter(d => d >= t && d <= p.end && LIBUR[d][0] === 'l' && !isWeekend(d)).length;
+
+  sheetBody.innerHTML = `
+    <div class="cal-head">
+      <button class="btn sm" data-act="calNav" data-n="-1" aria-label="Bulan sebelumnya">${BACK}</button>
+      <b>${fmtMonth.format(pd(first))}</b>
+      <button class="btn sm" data-act="calNav" data-n="1" aria-label="Bulan berikutnya">${CHEV}</button>
+    </div>
+    <div class="cal-grid" role="group" aria-label="Tanggal ${fmtMonth.format(pd(first))}">
+      ${HARI.map((x, i) => `<span class="cal-h ${i === 6 ? 'minggu' : ''}">${x}</span>`).join('')}
+      ${cells}
+    </div>
+    <div class="cal-legend">
+      <span><i class="lg libur"></i>Libur nasional</span><span><i class="lg cuti"></i>Cuti bersama</span>
+      <span><i class="lg gajian"></i>Gajian</span><span><i class="lg dot"></i>Ada catatan</span>
+    </div>
+    <section class="cal-detail">
+      <h3>${dLong(s)}</h3>
+      ${tags}
+      ${txs.length ? `<p class="cal-sum">Pengeluaran: <b>${rp(out)}</b></p><div class="list">${txs.map(x => txRow(x)).join('')}</div>`
+        : `<p class="muted">Tidak ada catatan di tanggal ini.</p>`}
+      <button class="btn block" data-act="calAdd" style="margin-top:12px">Catat di tanggal ini</button>
+    </section>
+    ${list.length ? `<section class="cal-detail"><h3>Libur ${fmtMonth.format(pd(first))}</h3>
+      <div class="cal-list">${list.map(d => `<button class="cal-li" data-act="calSel" data-v="${d}">
+        <span class="lg ${LIBUR[d][0] === 'l' ? 'libur' : 'cuti'}"></span><b>${dShort(d)}</b><span>${esc(LIBUR[d][1])}${LIBUR[d][0] === 'c' ? ' (cuti bersama)' : ''}</span></button>`).join('')}</div></section>` : ''}
+    <p class="hint">Sampai gajian ${dShort(addDays(p.end, 1))}: <b>${kerja} hari kerja</b> lagi${libKerja ? `, sudah dikurangi ${libKerja} libur nasional` : ''}. Cuti bersama tetap dihitung masuk kerja.</p>`;
+}
+
 /* ================= Notifikasi ================= */
 
 // Kunci publik pengirim terjadwal (GitHub Actions). Kunci rahasianya hanya ada di secret repo.
@@ -1739,6 +1881,14 @@ const ACT = {
     try { await idb.clear(); } catch (e) { /* abaikan */ }
     go('home'); toast('Semua data dihapus', 'del');
   },
+  calSel(b) { cal.sel = b.dataset.v; if (cal.sel.slice(0, 7) !== cal.month) cal.month = cal.sel.slice(0, 7); renderCalendar(); },
+  calNav(b) {
+    const [y, m] = cal.month.split('-').map(Number), d = new Date(y, m - 1 + Number(b.dataset.n), 1);
+    cal.month = ds(d).slice(0, 7);
+    cal.sel = cal.month === todayS().slice(0, 7) ? todayS() : `${cal.month}-01`;
+    renderCalendar();
+  },
+  calAdd() { openForm(null, { date: cal.sel }); },
   notifOn: () => notifOn(),
   async notifOff() {
     const sub = await getPushSub();
@@ -1778,8 +1928,9 @@ function onAct(e) {
 }
 view.addEventListener('click', onAct);
 sheet.addEventListener('click', onAct);
+$('#periodLabel').addEventListener('click', openCalendar);
 document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
-  if (b.dataset.tab === 'add') { if (sheetOpen) closeSheet(); else openForm(); return; }
+  if (b.dataset.tab === 'add') { if (sheetOpen && sheetMode === 'form') closeSheet(); else openForm(); return; }
   if (sheetOpen) { closeSheet(true); go(b.dataset.tab, {}, 'replace'); return; }
   go(b.dataset.tab);
 }));

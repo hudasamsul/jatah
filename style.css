@@ -42,9 +42,13 @@ body {
 }
 .brand { font-family: 'Archivo Black', sans-serif; font-size: 24px; letter-spacing: 1px; }
 .period-tag {
-  font-weight: 700; font-size: 13px; white-space: nowrap;
-  background: #fff; border: 2px solid var(--ink); padding: 4px 8px; box-shadow: var(--shs);
+  display: inline-flex; align-items: center; gap: 6px; font: inherit; font-weight: 700; font-size: 13px; white-space: nowrap; color: var(--ink);
+  background: #fff; border: 2px solid var(--ink); padding: 5px 9px; box-shadow: var(--shs); cursor: pointer;
+  transition: transform .12s ease, box-shadow .12s ease;
 }
+.period-tag svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.period-tag:active { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--ink); }
+.period-tag:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 
 main { max-width: 560px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 18px; overflow-x: clip; }
 
@@ -579,3 +583,46 @@ body.no-scroll { overflow: hidden; }
   width: 100%; resize: none; font: 500 12px/1.4 ui-monospace, Consolas, monospace; word-break: break-all;
   padding: 10px; background: #FFFBEA; border: var(--bw) solid var(--ink); border-radius: 10px; color: var(--ink);
 }
+
+/* ---------- Kalender ---------- */
+.cal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.cal-head b { font-family: 'Archivo Black', sans-serif; font-size: 18px; text-transform: capitalize; }
+.cal-head .btn { width: 42px; height: 42px; padding: 0; display: grid; place-items: center; }
+.cal-head svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+.cal-h { text-align: center; font-size: 12px; font-weight: 700; color: var(--muted); padding-bottom: 2px; }
+.cal-h.minggu { color: var(--red); }
+.cal-d {
+  position: relative; aspect-ratio: 1; min-height: 40px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  font: inherit; color: var(--ink); background: #fff; border: 2px solid rgba(17, 17, 17, .22); border-radius: 8px; cursor: pointer; padding: 0;
+}
+.cal-d.empty { visibility: hidden; }
+.cal-d b { font-size: 15px; line-height: 1; }
+.cal-d.in { background: #FFFBEA; border-color: rgba(17, 17, 17, .4); }
+.cal-d.minggu b { color: var(--red); }
+.cal-d.libur { background: #FFD9D4; border-color: var(--red); }
+.cal-d.libur b { color: #B3261E; }
+.cal-d.cuti { background: #FFE6C2; border-color: var(--orange); }
+.cal-d.gajian { background: var(--green); border-color: var(--ink); }
+.cal-d.today { border: 3px solid var(--ink); }
+.cal-d.sel { border: 3px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); transform: translate(-1px, -1px); }
+.cal-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink); }
+.cal-pay { font-style: normal; font-size: 8px; font-weight: 800; letter-spacing: .3px; }
+.cal-legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 12px; font-size: 12px; font-weight: 600; }
+.cal-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.lg { display: inline-block; flex: none; width: 14px; height: 14px; border: 2px solid var(--ink); border-radius: 4px; }
+.lg.libur { background: #FFD9D4; border-color: var(--red); }
+.lg.cuti { background: #FFE6C2; border-color: var(--orange); }
+.lg.gajian { background: var(--green); }
+.lg.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink); border: 0; }
+.cal-detail { margin-top: 16px; padding-top: 14px; border-top: 2px dashed rgba(17, 17, 17, .25); }
+.cal-detail h3 { margin: 0 0 8px; font-size: 16px; }
+.cal-tag { margin: 6px 0 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 600; }
+.cal-sum { margin: 10px 0 8px; }
+.cal-list { display: flex; flex-direction: column; gap: 6px; }
+.cal-li {
+  display: flex; align-items: center; gap: 10px; text-align: left; font: inherit; color: var(--ink); cursor: pointer;
+  background: #fff; border: 2px solid var(--ink); border-radius: 8px; padding: 9px 10px;
+}
+.cal-li b { flex: none; min-width: 52px; }
+.cal-li span:last-child { font-size: 14px; }
